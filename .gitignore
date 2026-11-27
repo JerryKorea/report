@@ -1,0 +1,4 @@
+*.pdf
+*.tmp
+__pycache__/
+우리학교.md

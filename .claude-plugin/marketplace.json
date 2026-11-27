@@ -1,0 +1,16 @@
+{
+  "name": "school-gongmun",
+  "description": "선생님을 위한 학교 공문서 작성 플러그인 모음",
+  "owner": {
+    "name": "school-gongmun contributors"
+  },
+  "plugins": [
+    {
+      "name": "school-gongmun",
+      "description": "학교 공문서(계획안·공문·가정통신문·회의록·결과보고)를 한글(HWPX)로 작성·수정",
+      "source": "./plugins/school-gongmun",
+      "category": "productivity",
+      "tags": ["공문서", "hwp", "hwpx", "학교", "korean"]
+    }
+  ]
+}
