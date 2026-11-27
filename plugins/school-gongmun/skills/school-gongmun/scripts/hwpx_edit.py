@@ -31,6 +31,25 @@ patch_document는 글자만 바꿀 수 있고 블록(문단·표·행)을 더하
   python hwpx_edit.py page-break-before <in> <out> --anchor "제목 글자"
       anchor가 들어 있는 (가장 바깥) 문단 앞에서 쪽을 나눈다. 제목만 쪽 아래에 홀로 남을 때 쓴다.
 
+  python hwpx_edit.py style-report <in>
+      본문에 쓰인 글자 모양(크기·글꼴·굵기)과 문단 모양(줄간격·정렬)을 예시 글과 함께 보여 준다.
+      "왜 어색하지?"를 진단할 때 먼저 쓴다. 본문만 작아지고 제목 상자는 그대로인 식의 불균형이 보인다.
+
+  python hwpx_edit.py set-style <in> <out> [--char 11,33 --pt 12 --font "맑은 고딕" --bold|--no-bold]
+                                           [--para 25,31 --line 150 --align CENTER|LEFT|JUSTIFY]
+      style-report에 나온 id의 글자 모양·문단 모양을 바꾼다. 같은 id를 쓰는 모든 곳이 함께 바뀐다.
+
+  python hwpx_edit.py fit-rows <in> <out> --anchor "표 안의 글자" [--min 1900] [--pad 200,170]
+      표 행의 최소 높이를 낮춰 행이 글 양에 맞게 줄어들게 하고, 셀 안쪽 여백(좌우,위아래)을 준다.
+      글을 줄였는데 표 행이 그대로 높을 때 쓴다(단위 1/7200인치, 1900≈6.7mm). 제목 상자 표에는 쓰지 않는다.
+
+  python hwpx_edit.py col-width <in> <out> --anchor "표 안의 글자" --from 2 --to 3 --amount 700
+      표의 열 너비를 옮긴다(0부터 센 열 번호). 머리글이 "확/인"처럼 한 글자씩 꺾일 때 쓴다.
+
+  python hwpx_edit.py scale-boxes <in> <out> --ratio 0.86
+      제목 상자(Ⅰ 목 적, 1 운영 개요처럼 한 줄짜리 짧은 표)의 높이를 비율대로 줄이거나 늘린다.
+      본문 글자를 줄였으면 제목 상자도 같은 비율로 맞춰야 어색하지 않다(제목 글자는 set-style로).
+
   python hwpx_edit.py no-page-break <in> <out>
       강제 쪽 나눔(pageBreak="1")을 모두 없앤다. 내용이 줄었는데 빈 쪽이 생길 때 쓴다.
 
@@ -328,6 +347,178 @@ def cmd_page_break_before(src, dst, anchor):
     return {"ok": False, "reason": "anchor 글자를 찾지 못함"}
 
 
+def _header(data):
+    return data["Contents/header.xml"].decode("utf-8")
+
+
+def _font_tables(h):
+    out = {}
+    for m in re.finditer(r'<hh:fontface lang="(\w+)"[^>]*>(.*?)</hh:fontface>', h, re.S):
+        out[m.group(1)] = {int(i): f for i, f in re.findall(r'<hh:font id="(\d+)" face="([^"]+)"', m.group(2))}
+    return out
+
+
+def _item(h, tag, i):
+    return re.search(r'<hh:%s id="%d"[ >].*?</hh:%s>' % (tag, i, tag), h, re.S)
+
+
+def cmd_style_report(src):
+    _, data = load(src)
+    h = _header(data)
+    fonts = _font_tables(h).get("HANGUL", {})
+    chars, paras = {}, {}
+    for n in sections(data):
+        t = data[n].decode("utf-8")
+        for m in re.finditer(r'<hp:run charPrIDRef="(\d+)"[^>]*>(.*?)</hp:run>', t, re.S):
+            tx = "".join(texts(m.group(2))).strip()
+            if tx:
+                c = chars.setdefault(int(m.group(1)), [0, tx])
+                c[0] += 1
+        for m in re.finditer(r'<hp:p [^>]*paraPrIDRef="(\d+)"[^>]*>', t):
+            body_end = t.find("</hp:p>", m.end())
+            tx = "".join(texts(t[m.end():body_end]))[:20].strip()
+            pr = paras.setdefault(int(m.group(1)), [0, tx])
+            pr[0] += 1
+            if not pr[1] and tx:
+                pr[1] = tx
+    rows = []
+    for cid, (cnt, ex) in sorted(chars.items()):
+        c = _item(h, "charPr", cid).group()
+        size = int(re.search(r'height="(\d+)"', c).group(1)) / 100
+        fid = int(re.search(r'<hh:fontRef hangul="(\d+)"', c).group(1))
+        rows.append({"char": cid, "pt": size, "font": fonts.get(fid, fid), "bold": "<hh:bold" in c, "runs": cnt, "example": ex[:24]})
+    prow = []
+    for pid, (cnt, ex) in sorted(paras.items()):
+        p = _item(h, "paraPr", pid).group()
+        ls = re.search(r'<hh:lineSpacing type="(\w+)" value="(\d+)"', p)
+        al = re.search(r'<hh:align horizontal="(\w+)"', p)
+        line = None
+        if ls:
+            line = ls.group(2) + ("%" if ls.group(1) == "PERCENT" else " " + ls.group(1))
+        prow.append({"para": pid, "line": line, "align": al.group(1) if al else None, "paragraphs": cnt, "example": ex})
+    print(json.dumps({"chars": rows, "paras": prow}, ensure_ascii=False, indent=1))
+    return None
+
+
+def cmd_set_style(src, dst, char_ids, pt, font, bold, para_ids, line, align):
+    infos, data = load(src)
+    h = _header(data)
+    done = []
+    if char_ids:
+        ftab = _font_tables(h)
+        if font and not any(f == font for f in ftab.get("HANGUL", {}).values()):
+            return {"ok": False, "reason": "문서에 '%s' 글꼴이 등록되어 있지 않음(style-report로 쓰인 글꼴 확인)" % font}
+        for cid in [int(x) for x in char_ids.split(",")]:
+            m = _item(h, "charPr", cid)
+            c = m.group()
+            if pt:
+                c = re.sub(r'height="\d+"', 'height="%d"' % round(float(pt) * 100), c, count=1)
+            if font:
+                def ref(mm):
+                    attrs = re.findall(r'(\w+)="(\d+)"', mm.group(1))
+                    langs = {"hangul": "HANGUL", "latin": "LATIN", "hanja": "HANJA", "japanese": "JAPANESE",
+                             "other": "OTHER", "symbol": "SYMBOL", "user": "USER"}
+                    new = []
+                    for k, v in attrs:
+                        ids = [i for i, f in ftab.get(langs.get(k, ""), {}).items() if f == font]
+                        new.append('%s="%s"' % (k, ids[0] if ids else v))
+                    return "<hh:fontRef " + " ".join(new) + "/>"
+                c = re.sub(r"<hh:fontRef ([^/]*)/>", ref, c, count=1)
+            if bold is True and "<hh:bold" not in c:
+                c = re.sub(r"(<hh:underline)", r"<hh:bold/>\1", c, count=1)
+            if bold is False:
+                c = c.replace("<hh:bold/>", "")
+            h = h[:m.start()] + c + h[m.end():]
+            done.append("char %d" % cid)
+    if para_ids:
+        for pid in [int(x) for x in para_ids.split(",")]:
+            m = _item(h, "paraPr", pid)
+            p = m.group()
+            if line:
+                p = re.sub(r'(<hh:lineSpacing type="PERCENT" value=")\d+', r"\g<1>%d" % int(line), p)
+            if align:
+                p = re.sub(r'<hh:align horizontal="\w+"', '<hh:align horizontal="%s"' % align.upper(), p, count=1)
+            h = h[:m.start()] + p + h[m.end():]
+            done.append("para %d" % pid)
+    data["Contents/header.xml"] = h.encode("utf-8")
+    save(dst, infos, data)
+    return {"ok": True, "changed": done}
+
+
+def _with_table(src, dst, anchor, fn):
+    infos, data = load(src)
+    for n in sections(data):
+        t = data[n].decode("utf-8")
+        i = find_anchor(t, anchor, inside="tbl")
+        if i < 0:
+            continue
+        ts, te = element_span(t, i, "tbl")
+        tbl, info = fn(t[ts:te])
+        data[n] = (t[:ts] + tbl + t[te:]).encode("utf-8")
+        save(dst, infos, data)
+        out = {"ok": True}
+        out.update(info)
+        return out
+    return {"ok": False, "reason": "anchor 글자를 찾지 못함"}
+
+
+def cmd_fit_rows(src, dst, anchor, min_h, pad):
+    lr, tb = (int(x) for x in pad.split(","))
+
+    def fn(tbl):
+        n = len(re.findall(r"<hp:cellSz ", tbl))
+        tbl = re.sub(r'(<hp:cellSz width="\d+" height=")(\d+)', lambda m: m.group(1) + str(min(int(m.group(2)), min_h)), tbl)
+        tbl = re.sub(r"<hp:inMargin [^>]*/>", '<hp:inMargin left="%d" right="%d" top="%d" bottom="%d"/>' % (lr, lr, tb, tb), tbl, count=1)
+        return tbl, {"cells": n}
+    return _with_table(src, dst, anchor, fn)
+
+
+def cmd_col_width(src, dst, anchor, frm, to, amount):
+    def fn(tbl):
+        moved = [0]
+
+        def cell(m):
+            c = m.group(0)
+            col = int(re.search(r'<hp:cellAddr colAddr="(\d+)"', c).group(1))
+            span = int(re.search(r'colSpan="(\d+)"', c).group(1))
+            if span == 1 and col in (frm, to):
+                d = -amount if col == frm else amount
+                c = re.sub(r'<hp:cellSz width="(\d+)"', lambda w: '<hp:cellSz width="%d"' % (int(w.group(1)) + d), c, count=1)
+                moved[0] += 1
+            return c
+        tbl = re.sub(r"<hp:tc[ >].*?</hp:tc>", cell, tbl, flags=re.S)
+        return tbl, {"cells_changed": moved[0]}
+    return _with_table(src, dst, anchor, fn)
+
+
+def cmd_scale_boxes(src, dst, ratio):
+    infos, data = load(src)
+    count = 0
+    for n in sections(data):
+        t = data[n].decode("utf-8")
+        out, pos = [], 0
+        for m in re.finditer(r"<hp:tbl [^>]*>", t):
+            if m.start() < pos:
+                continue
+            span = element_span(t, m.end(), "tbl")
+            if not span:
+                continue
+            ts, te = span
+            tbl = t[ts:te]
+            is_box = ('rowCnt="1"' in m.group() and tbl.count("<hp:tbl ") == 1
+                      and len("".join(texts(tbl)).strip()) <= 30)
+            if is_box:
+                tbl = re.sub(r'(<hp:cellSz width="\d+" height=")(\d+)', lambda w: w.group(1) + str(int(int(w.group(2)) * ratio)), tbl)
+                tbl = re.sub(r'(<hp:sz [^>]*?height=")(\d+)', lambda w: w.group(1) + str(int(int(w.group(2)) * ratio)), tbl, count=1)
+                count += 1
+            out.append(t[pos:ts] + tbl)
+            pos = te
+        out.append(t[pos:])
+        data[n] = "".join(out).encode("utf-8")
+    save(dst, infos, data)
+    return {"ok": True, "boxes": count}
+
+
 def cmd_no_page_break(src, dst):
     infos, data = load(src)
     count = 0
@@ -373,6 +564,17 @@ def main():
         res = cmd_page_break_before(a[1], a[2], opt("--anchor"))
     elif cmd == "match-style":
         res = cmd_match_style(a[1], a[2], opt("--anchor"), opt("--like"), "--all" in a)
+    elif cmd == "style-report":
+        res = cmd_style_report(a[1])
+    elif cmd == "set-style":
+        b = True if "--bold" in a else (False if "--no-bold" in a else None)
+        res = cmd_set_style(a[1], a[2], opt("--char"), opt("--pt"), opt("--font"), b, opt("--para"), opt("--line"), opt("--align"))
+    elif cmd == "fit-rows":
+        res = cmd_fit_rows(a[1], a[2], opt("--anchor"), int(opt("--min", "1900")), opt("--pad", "200,170"))
+    elif cmd == "col-width":
+        res = cmd_col_width(a[1], a[2], opt("--anchor"), int(opt("--from")), int(opt("--to")), int(opt("--amount")))
+    elif cmd == "scale-boxes":
+        res = cmd_scale_boxes(a[1], a[2], float(opt("--ratio")))
     elif cmd == "no-page-break":
         res = cmd_no_page_break(a[1], a[2])
     elif cmd == "text":
