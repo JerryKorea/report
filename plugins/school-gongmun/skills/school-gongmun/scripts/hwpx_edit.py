@@ -50,6 +50,10 @@ patch_document는 글자만 바꿀 수 있고 블록(문단·표·행)을 더하
       제목 상자(Ⅰ 목 적, 1 운영 개요처럼 한 줄짜리 짧은 표)의 높이를 비율대로 줄이거나 늘린다.
       본문 글자를 줄였으면 제목 상자도 같은 비율로 맞춰야 어색하지 않다(제목 글자는 set-style로).
 
+  python hwpx_edit.py table-borders <in> <out> --anchor "표 안의 글자" [--outer 0.4 --inner 0.12] [--no-header]
+      표 테두리를 공문서 관행대로 다시 그린다: 바깥 테두리 굵게, 머리행 아래 이중선, 안쪽 가로·세로선 가늘게.
+      셀마다 위아래가 이중선·굵은 선이라 행 사이가 두 줄로 겹쳐 보이는 표를 고칠 때 쓴다. 셀 배경색은 그대로 둔다.
+
   python hwpx_edit.py no-page-break <in> <out>
       강제 쪽 나눔(pageBreak="1")을 모두 없앤다. 내용이 줄었는데 빈 쪽이 생길 때 쓴다.
 
@@ -519,6 +523,74 @@ def cmd_scale_boxes(src, dst, ratio):
     return {"ok": True, "boxes": count}
 
 
+def cmd_table_borders(src, dst, anchor, outer, inner, header):
+    infos, data = load(src)
+    h = _header(data)
+    ids = [int(x) for x in re.findall(r'<hh:borderFill id="(\d+)"', h)]
+    next_id = max(ids) + 1
+    made = {}
+    new_defs = []
+
+    def line(kind):
+        if kind == "outer":
+            return 'type="SOLID" width="%s mm"' % outer
+        if kind == "double":
+            return 'type="DOUBLE_SLIM" width="0.5 mm"'
+        return 'type="SOLID" width="%s mm"' % inner
+
+    def border_id(base_id, sides):
+        nonlocal next_id
+        key = (base_id,) + sides
+        if key in made:
+            return made[key]
+        base = _item(h, "borderFill", base_id).group()
+        nb = re.sub(r'<hh:borderFill id="\d+"', '<hh:borderFill id="%d"' % next_id, base, count=1)
+        for side, kind in zip(("left", "right", "top", "bottom"), sides):
+            nb = re.sub(r'<hh:%sBorder [^>]*/>' % side, '<hh:%sBorder %s color="#000000"/>' % (side, line(kind)), nb, count=1)
+        new_defs.append(nb)
+        made[key] = next_id
+        next_id += 1
+        return made[key]
+
+    for n in sections(data):
+        t = data[n].decode("utf-8")
+        i = find_anchor(t, anchor, inside="tbl")
+        if i < 0:
+            continue
+        ts, te = element_span(t, i, "tbl")
+        tbl = t[ts:te]
+        R = int(re.search(r'rowCnt="(\d+)"', tbl).group(1))
+        C = int(re.search(r'colCnt="(\d+)"', tbl).group(1))
+        cells = [0]
+
+        def cell(m):
+            c = m.group(0)
+            if c.count("<hp:tc") > 1:      # 중첩 표가 든 셀은 건드리지 않음
+                return c
+            col = int(re.search(r'<hp:cellAddr colAddr="(\d+)"', c).group(1))
+            row = int(re.search(r'rowAddr="(\d+)"', c).group(1))
+            cs = int(re.search(r'colSpan="(\d+)"', c).group(1))
+            rs = int(re.search(r'rowSpan="(\d+)"', c).group(1))
+            top = "outer" if row == 0 else ("double" if header and row == 1 else "inner")
+            bottom = "outer" if row + rs >= R else ("double" if header and row == 0 else "inner")
+            left = "outer" if col == 0 else "inner"
+            right = "outer" if col + cs >= C else "inner"
+            base = int(re.search(r'borderFillIDRef="(\d+)"', c).group(1))
+            nid = border_id(base, (left, right, top, bottom))
+            cells[0] += 1
+            return re.sub(r'borderFillIDRef="\d+"', 'borderFillIDRef="%d"' % nid, c, count=1)
+
+        tbl = re.sub(r"<hp:tc [^>]*>.*?</hp:tc>", cell, tbl, flags=re.S)
+        data[n] = (t[:ts] + tbl + t[te:]).encode("utf-8")
+        h = h.replace("</hh:borderFills>", "".join(new_defs) + "</hh:borderFills>", 1)
+        cnt = len(re.findall(r'<hh:borderFill id="', h))
+        h = re.sub(r'<hh:borderFills itemCnt="\d+"', '<hh:borderFills itemCnt="%d"' % cnt, h, count=1)
+        data["Contents/header.xml"] = h.encode("utf-8")
+        save(dst, infos, data)
+        return {"ok": True, "cells": cells[0], "new_border_styles": len(new_defs)}
+    return {"ok": False, "reason": "anchor 글자를 찾지 못함"}
+
+
 def cmd_no_page_break(src, dst):
     infos, data = load(src)
     count = 0
@@ -575,6 +647,8 @@ def main():
         res = cmd_col_width(a[1], a[2], opt("--anchor"), int(opt("--from")), int(opt("--to")), int(opt("--amount")))
     elif cmd == "scale-boxes":
         res = cmd_scale_boxes(a[1], a[2], float(opt("--ratio")))
+    elif cmd == "table-borders":
+        res = cmd_table_borders(a[1], a[2], opt("--anchor"), opt("--outer", "0.4"), opt("--inner", "0.12"), "--no-header" not in a)
     elif cmd == "no-page-break":
         res = cmd_no_page_break(a[1], a[2])
     elif cmd == "text":

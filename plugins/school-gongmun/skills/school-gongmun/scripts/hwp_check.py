@@ -4,10 +4,12 @@ kordoc·rhwp 미리보기는 줄바꿈과 쪽수가 실제 한글과 다를 때�
 최종 확인은 한글 프로그램 자체로 한다. 한글이 없는 PC에서는 조용히 건너뛴다.
 
 사용법:
-    python hwp_check.py <문서.hwpx> [--pdf 출력.pdf] [--resave]
+    python hwp_check.py <문서.hwpx> [--pdf 출력.pdf] [--resave] [--images 폴더]
 
     --pdf     PDF 경로 (생략하면 문서 옆에 같은 이름.pdf)
     --resave  한글로 다시 저장해 조판 캐시·미리보기를 정상화
+    --images  쪽마다 200dpi 그림(PNG)을 만든다. 표 테두리·여백처럼 PDF 미리보기에서
+              안 보이는 것을 잘라서 확대해 볼 때 쓴다.
 
 출력(JSON 한 줄): {"ok": true, "pages": 2, "pdf": "..."}
 한글을 쓸 수 없으면: {"ok": false, "reason": "..."}
@@ -31,6 +33,8 @@ def main():
         pdf = os.path.abspath(args[args.index("--pdf") + 1])
     if pdf is None:
         pdf = os.path.splitext(src)[0] + ".pdf"
+    images_dir = os.path.abspath(args[args.index("--images") + 1]) if "--images" in args else None
+    image_files = []
 
     if os.name != "nt":
         print(json.dumps({"ok": False, "reason": "Windows가 아니어서 한글 검증을 건너뜀"}, ensure_ascii=False))
@@ -64,6 +68,19 @@ def main():
             tmp = src + ".resave"
             hwp.SaveAs(tmp, fmt, "")
         hwp.SaveAs(pdf, "PDF", "")
+        if images_dir:
+            os.makedirs(images_dir, exist_ok=True)
+            base = os.path.splitext(os.path.basename(src))[0]
+            for pg in range(pages):
+                bmp = os.path.join(images_dir, f"{base}_p{pg + 1}.bmp")
+                hwp.CreatePageImage(bmp, pg, 200, 24, "bmp")
+                try:  # PNG로 바꿔 두면 Read 도구로 바로 볼 수 있다
+                    from PIL import Image
+                    Image.open(bmp).save(bmp[:-4] + ".png")
+                    os.remove(bmp)
+                    image_files.append(bmp[:-4] + ".png")
+                except Exception:
+                    image_files.append(bmp)
         hwp.Clear(1)
     finally:
         try:
@@ -72,7 +89,10 @@ def main():
             pass
     if resave:
         os.replace(tmp, src)
-    print(json.dumps({"ok": True, "pages": pages, "pdf": pdf}, ensure_ascii=False))
+    result = {"ok": True, "pages": pages, "pdf": pdf}
+    if images_dir:
+        result["images"] = image_files
+    print(json.dumps(result, ensure_ascii=False))
     return 0
 
 
