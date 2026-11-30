@@ -88,7 +88,15 @@ def save(path, infos, data):
             # mimetype은 압축하지 않아야 한글이 정상적으로 연다
             method = zipfile.ZIP_STORED if info.filename == "mimetype" else zipfile.ZIP_DEFLATED
             z.writestr(info, data[info.filename], compress_type=method)
-    os.replace(tmp, path)
+    import time
+    for i in range(6):   # 한글·검토 화면이 잠깐 파일을 잡고 있으면 조금 기다렸다 다시
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if i == 5:
+                raise
+            time.sleep(1.5)
 
 
 def sections(data):

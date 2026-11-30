@@ -542,7 +542,7 @@
     <div class="paste2" style="grid-template-columns:1fr">
       <div><b>Claude · Claude Code</b>
         <p><b>Claude 데스크톱 앱</b> → 왼쪽 <b>Code</b> 탭 → 폴더 고르기에서 <b class="dn"></b> 폴더를 열고, 입력창에 프롬프트를 붙여 넣어 보냅니다.</p>
-        <p>플러그인이 없어도 괜찮아요. Claude가 필요한 프로그램(Node.js · Python)과 플러그인을 설치한 뒤, 다시 시작해 「요청.md대로 이어서 해 줘」라고 하면 이어서 만듭니다.</p>
+        <p>플러그인이 없어도 괜찮아요. Claude가 필요한 프로그램(Node.js · Python)과 플러그인을 설치하고 바로 이어서 만듭니다. 설치 중에는 「허용」만 눌러 주세요.</p>
         <details><summary>처음이라 Claude 앱이 없다면</summary><p>claude.ai/download에서 받습니다. claude.ai 웹 채팅 창에서는 폴더를 열 수 없어 안 됩니다.</p></details></div>
     </div>
 
@@ -715,14 +715,17 @@ function facts() {
 function renderReview() {
   $('#review').innerHTML = [['자료 폴더', dirName], ...facts()].map(([k, v]) => `<dt>${esc(k)}</dt><dd${v ? '' : ' class="empty"'}>${v ? esc(v) : '비움 · Claude가 물어봅니다'}</dd>`).join('');
 }
+const PLUGIN_VERSION = '0.5.0';   // 검증한 버전으로만 올린다(GitHub 태그 v0.5.0)
 function buildPrompt() {
   const L = [];
   L.push(`school-gongmun 스킬로 ${kind === '회의록' ? '회의록(협의록)' : kind}을 만들어 줘. 먼저 시안으로 다듬고, 내가 「확정」이라고 하면 그때 한글(HWPX) 파일로 만들어 줘.`);
   L.push('');
   L.push('[준비 · school-gongmun 스킬이 아직 없을 때만]');
   L.push('- 먼저 이 프롬프트 전체를 이 폴더에 `요청.md`로 저장해 줘.');
-  L.push('- 없는 것만 설치해 줘(명령은 실행 전에 보여 줘): Node.js LTS, Python 3 (Windows는 winget, Mac은 brew) → pip install pywin32 pillow (Windows만, 한글 쪽수 확인용) → claude plugin marketplace add seungyeon980808-pixel/school-gongmun-plugin → claude plugin install school-gongmun@school-gongmun');
-  L.push('- 끝나면 「Claude Code를 다시 시작한 뒤 "요청.md대로 이어서 해 줘"라고 말해 주세요」라고 알려 주고 멈춰 줘.');
+  L.push('- 없는 것만 차례로 설치해 줘. 나는 「허용」만 누를 거야: Node.js LTS·Python 3 (winget install OpenJS.NodeJS.LTS / Python.Python.3.12) → py -m pip install pywin32 pymupdf (한글 쪽 그림·쪽수 확인용) → claude plugin marketplace add seungyeon980808-pixel/school-gongmun-plugin → claude plugin install school-gongmun@school-gongmun');
+  L.push('- 방금 설치한 Node.js·Python 명령을 못 찾으면 설치 경로(C:\\Program Files\\nodejs, %LOCALAPPDATA%\\Programs\\Python\\Python312)를 직접 써서 실행해 줘.');
+  L.push('- 설치가 끝나도 다시 시작하지 말고, 설치된 스킬 파일(%USERPROFILE%\\.claude\\plugins\\cache\\school-gongmun 아래 skills\\school-gongmun\\SKILL.md)을 직접 읽어 그 지침대로 바로 이어서 해 줘. 스크립트도 그 옆 scripts 폴더 것을 써.');
+  L.push(`- claude 명령이 없으면(데스크톱 앱만 설치된 경우) 플러그인 설치 대신 https://github.com/seungyeon980808-pixel/school-gongmun-plugin/archive/refs/tags/v${PLUGIN_VERSION}.zip 을 %USERPROFILE%\\.claude\\school-gongmun-v${PLUGIN_VERSION} 에 내려받아 풀고, 그 안의 plugins\\school-gongmun\\skills\\school-gongmun\\SKILL.md를 읽어 그대로 따라 줘.`);
   L.push('');
   L.push('[자료 폴더]');
   L.push(`- 지금 열린 폴더(「${dirName}」)가 작업 폴더야. 열린 폴더 이름이 다르면 시작하기 전에 먼저 물어봐 줘. 폴더 안 자료(지난 문서, 받은 공문·붙임 서식, 메모)를 먼저 읽고, 읽은 파일과 거기서 가져올 내용을 짧게 알려 줘.`);

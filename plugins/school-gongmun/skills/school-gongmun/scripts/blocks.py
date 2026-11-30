@@ -86,7 +86,8 @@ def _set_plain(seg, text):
     if not p["t"]:
         return P._set_in_section(seg, p, text)
     parts = [P._unesc(re.sub(r"<[^>]+>", "", seg[a:b])) for a, b in p["t"]]
-    dom = max(range(len(parts)), key=lambda i: (len(parts[i].strip()), -i))
+    nonblank = [i for i, x in enumerate(parts) if x.strip()]
+    dom = nonblank[-1] if nonblank else len(parts) - 1   # 바탕 모양 = 마지막 글자 조각(앞머리 꼬리표·굵은 강조 말고)
     pieces, last = [], 0
     for i, (a, b) in enumerate(p["t"]):
         pieces.append(seg[last:a])
@@ -103,6 +104,68 @@ def _set_para(seg, text, plain):
         return _set_plain(seg, text)
     p = P.scan(seg)[0]
     return P._set_in_section(seg, p, text)
+
+
+# ---------------------------------------------------------------- 문단 모양 복제(정렬·다음 문단과 함께)
+class HeaderEdit:
+    """header.xml의 문단 모양(paraPr)을 복제해 정렬·'다음 문단과 함께'만 바꾼 새 모양을 만든다."""
+    def __init__(self, hdr):
+        self.h = hdr
+        self.made = {}
+        self.defs = []
+        ids = [int(x) for x in re.findall(r'<hh:paraPr id="(\d+)"', hdr)]
+        self.next = (max(ids) + 1) if ids else 1
+
+    def align_of(self, pp):
+        m = re.search(r'<hh:paraPr id="%s"[ >].*?<hh:align horizontal="(\w+)"' % pp, self.h, re.S)
+        return m.group(1) if m else ""
+
+    def variant(self, pp, align=None, keep=None):
+        key = (pp, align, keep)
+        if key in self.made:
+            return self.made[key]
+        m = re.search(r'<hh:paraPr id="%s"[ >].*?</hh:paraPr>' % pp, self.h, re.S)
+        if not m:
+            return pp
+        x = re.sub(r'<hh:paraPr id="\d+"', f'<hh:paraPr id="{self.next}"', m.group(), count=1)
+        if align:
+            x = re.sub(r'(<hh:align horizontal=")\w+"', lambda g: f'{g.group(1)}{align}"', x, count=1)
+        if keep is not None:
+            x = re.sub(r'(keepWithNext=")\d"', lambda g: f'{g.group(1)}{1 if keep else 0}"', x, count=1)
+        self.defs.append(x)
+        self.made[key] = str(self.next)
+        self.next += 1
+        return self.made[key]
+
+    def result(self):
+        if not self.defs:
+            return self.h
+        h = self.h.replace("</hh:paraProperties>", "".join(self.defs) + "</hh:paraProperties>", 1)
+        cnt = len(re.findall(r'<hh:paraPr id="', h))
+        return re.sub(r'<hh:paraProperties itemCnt="\d+"', f'<hh:paraProperties itemCnt="{cnt}"', h, count=1)
+
+
+def _set_pp(pxml, new_pp):
+    head_end = pxml.find(">")
+    return re.sub(r'paraPrIDRef="\d+"', f'paraPrIDRef="{new_pp}"', pxml[:head_end], count=1) + pxml[head_end:]
+
+
+def _drop_unused_bindata(infos, data):
+    """어느 문단에서도 쓰지 않는 그림(BinData)을 지운다(뼈대를 짜며 뺀 양식 그림)."""
+    text = "".join(data[n].decode("utf-8", "ignore") for n in data if n.endswith(".xml"))
+    used = set(re.findall(r'binaryItemIDRef="([^"]+)"', text))
+    removed = []
+    for k in [k for k in data if k.endswith("content.hpf")]:
+        x = data[k].decode("utf-8")
+        for m in list(re.finditer(r'<opf:item [^>]*?id="([^"]+)"[^>]*?href="(BinData/[^"]+)"[^>]*/>', x)):
+            if m.group(1) not in used:
+                removed.append(m.group(2))
+        for href in removed:
+            x = re.sub(r'<opf:item [^>]*href="%s"[^>]*/>' % re.escape(href), "", x)
+        data[k] = x.encode("utf-8")
+    for href in removed:
+        data.pop(href, None)
+    return [i for i in infos if i.filename not in removed], removed
 
 
 # ---------------------------------------------------------------- outline
@@ -124,6 +187,10 @@ def outline(path):
         e = {"pid": p["pid"], "sec": int(re.search(r"(\d+)", p["sec"]).group(1))}
         if "<hp:secPr" in seg:
             e["setup"] = "구역 설정(쪽 크기·머리말)이 든 첫 문단 — arrange가 알아서 옮김"
+        hf = [x for x in ins if hx.element_span(t, x["start"] + 3, "header") or hx.element_span(t, x["start"] + 3, "footer")]
+        if hf:
+            e["header_footer"] = [{"pid": x["pid"], "text": x["text"].strip()[:40]} for x in hf if x["text"].strip()]
+            e["header_note"] = "이 블록에 머리말·꼬리말이 들어 있다. 블록을 빼도 arrange가 머리말은 남긴다. 머리말 글은 그 블록을 쓸 때 texts로, 안 쓰면 arrange의 header_texts로 바꾼다."
         if p.get("pb"):
             e["page_break"] = True
         if "<hp:tbl" in seg:
@@ -199,7 +266,7 @@ def _one_run_para(pxml, text, bold_ids, want_bold):
     return f'{head}<hp:run charPrIDRef="{cp}"><hp:t>{_esc(text)}</hp:t></hp:run></hp:p>'
 
 
-def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None):
+def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=None, row_height=None):
     """양식 표(tbl XML)의 칸 모양을 본떠 rows(2차원 글 목록) 크기의 새 표 XML을 만든다(합친 칸 없음).
     칸 테두리·배경은 위치(머리행·본문·마지막 행 × 첫·가운데·끝 열)대로, 글 모양은 본문 칸 중 알맞은 것으로.
     align: 열마다 "c"(가운데)·"l"(왼쪽)·"j"(양쪽)·"r"(오른쪽). 주지 않으면 양식 칸 정렬을 따른다."""
@@ -255,27 +322,30 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None):
     ws[-1] += total - sum(ws)
 
     bold_ids, align_of = _style_info(hdr)
+
+    def row_h(h):
+        """행 높이: row_height(HWPUNIT, 1mm≈283)를 주면 그 값, 아니면 양식 높이와 한 줄 높이(약 2300) 중 작은 것.
+        한글은 글이 많으면 행을 알아서 늘린다. 양식 표의 여러 줄짜리 행 높이를 그대로 쓰면 성기게 보인다."""
+        if row_height:
+            return int(row_height)
+        return min(h, 2300) if h else 2300
     body_cells = [c for r in orig[1:] for c in plain_cells(r)] or head_tpl
     for c in body_cells:
         c.update(_cell_style(c["xml"], bold_ids, align_of))
 
     def content_src(frame, ci):
-        """본문 칸 글 모양: 첫 열은 양식 그대로(행 제목이 굵으면 굵게), 나머지는 굵지 않은 칸을, 정렬을 지정했으면 그 정렬인 칸을."""
-        want = ALIGN_KEY.get((align or [None] * ncol)[ci] if align and ci < len(align) else None)
+        """본문 칸 글 모양: 첫 열은 양식 그대로(행 제목이 굵으면 굵게), 나머지는 굵지 않은 칸(정렬이 같은 것 우선)."""
         st = _cell_style(frame["xml"], bold_ids, align_of)
-        if (ci == 0 or not st["bold"]) and (not want or st["align"] == want):
+        if ci == 0 or not st["bold"]:
             return frame
-        cands = [c for c in body_cells if not c["bold"] and (not want or c["align"] == want)]
-        if not cands and want:
-            cands = [c for c in body_cells if c["align"] == want]
-        if not cands:
-            cands = [c for c in body_cells if not c["bold"]]
-        if not cands:
-            return frame
-        if not want:   # 정렬은 원래 칸과 같은 것을 우선
-            same = [c for c in cands if c["align"] == st["align"]]
-            cands = same or cands
-        return cands[0]
+        cands = [c for c in body_cells if not c["bold"]]
+        same = [c for c in cands if c["align"] == st["align"]]
+        return (same or cands or [frame])[0]
+
+    def want_align(ci):
+        if not align or ci >= len(align) or not align[ci]:
+            return None
+        return ALIGN_KEY.get(str(align[ci]).lower()[:1])
 
     new_rows, heights = [], []
     for ri, r in enumerate(rows):
@@ -293,6 +363,11 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None):
                 wb = _cell_style(csrc["xml"], bold_ids, align_of)["bold"]
             else:
                 wb = False
+            wa = want_align(ci)
+            if wa and hedit is not None and ri >= header:   # 정렬 지정: 같은 문단 모양을 복제해 정렬만 바꾼다
+                ppm = re.search(r'paraPrIDRef="(\d+)"', first)
+                if ppm and hedit.align_of(ppm.group(1)) != wa:
+                    first = _set_pp(first, hedit.variant(ppm.group(1), align=wa))
             paras_xml = "".join(_one_run_para(first, line, bold_ids, wb) for line in str(text).split(chr(10)))
             x = x[:ps[0][0]] + paras_xml + x[ps[-1][1]:]
             x = re.sub(r'(<hp:tc [^>]*?header=")\d(")', lambda m: f'{m.group(1)}{1 if ri < header else 0}{m.group(2)}', x, count=1)
@@ -300,9 +375,10 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None):
             tail = x[tail_at:]
             tail = re.sub(r'<hp:cellAddr colAddr="\d+" rowAddr="\d+"', f'<hp:cellAddr colAddr="{ci}" rowAddr="{ri}"', tail, count=1)
             tail = re.sub(r'<hp:cellSpan colSpan="\d+" rowSpan="\d+"', '<hp:cellSpan colSpan="1" rowSpan="1"', tail, count=1)
-            tail = re.sub(r'<hp:cellSz width="\d+" height="(\d+)"', lambda m: f'<hp:cellSz width="{ws[ci]}" height="{m.group(1)}"', tail, count=1)
+            rh = row_h(src["h"])
+            tail = re.sub(r'<hp:cellSz width="\d+" height="\d+"', f'<hp:cellSz width="{ws[ci]}" height="{rh}"', tail, count=1)
             cells.append(x[:tail_at] + tail)
-        heights.append(max(pick(tpl, ci)["h"] for ci in range(ncol)))
+        heights.append(max(row_h(pick(tpl, ci)["h"]) for ci in range(ncol)))
         new_rows.append("<hp:tr>" + "".join(cells) + "</hp:tr>")
     head, foot = tbl[:rspans[0][0]], tbl[rspans[-1][1]:]
     head = re.sub(r"<hp:cellzoneList>.*?</hp:cellzoneList>", "", head, flags=re.S)
@@ -339,8 +415,10 @@ def cmd_table(path, pid, spec):
     else:   # 칸 안 문단이면 그 문단을 품은 가장 가까운 표
         pass
     try:
+        hed = HeaderEdit(data["Contents/header.xml"].decode("utf-8"))
         new = rebuild_table(t[sp[0]:sp[1]], spec["rows"], spec.get("widths"), int(spec.get("header", 1)),
-                            data["Contents/header.xml"].decode("utf-8"), spec.get("align"))
+                            hed.h, spec.get("align"), hed, spec.get("row_height"))
+        data["Contents/header.xml"] = hed.result().encode("utf-8")
     except ValueError as e:
         return {"ok": False, "reason": str(e)}
     data[p["sec"]] = (t[:sp[0]] + new + t[sp[1]:]).encode("utf-8")
@@ -426,7 +504,7 @@ def _split_controls(pxml):
                 continue
             if hx.element_span(inner, m.start() + 3, "run") is not None:   # 이 run 안의 다른 run 속(표 안 등)
                 continue
-            sp = hx.element_span(inner, m.start() + 3, m.group(1))
+            sp = hx.element_span(inner, m.end(), m.group(1))
             if not sp:
                 continue
             kids.append(inner[sp[0]:sp[1]])
@@ -450,6 +528,34 @@ def _split_controls(pxml):
     return clean, ctrl, removed
 
 
+PAGE_CTRL = re.compile(r"<hp:ctrl>\s*<hp:(header|footer|pageNum|pageHiding|pageNumCtrl)[ >/]")
+
+
+def _page_controls(pxml):
+    """블록 안(맨 바깥 run 바로 아래)의 머리말·꼬리말·쪽 번호 조판 부호 XML을 이어 붙여 돌려준다."""
+    out = []
+    for m in PAGE_CTRL.finditer(pxml):
+        if hx.element_span(pxml, m.start() + 3, "subList") or hx.element_span(pxml, m.start() + 3, "tbl"):
+            continue   # 표·글상자 안의 것은 건드리지 않는다
+        sp = hx.element_span(pxml, m.start() + 10, "ctrl")
+        if sp and sp[0] == m.start():
+            out.append(pxml[sp[0]:sp[1]])
+    return "".join(out)
+
+
+def _strip_page_controls(seg):
+    for _ in range(5):
+        m = next((m for m in PAGE_CTRL.finditer(seg)
+                  if not hx.element_span(seg, m.start() + 3, "subList") and not hx.element_span(seg, m.start() + 3, "tbl")), None)
+        if not m:
+            break
+        sp = hx.element_span(seg, m.start() + 10, "ctrl")
+        if not sp:
+            break
+        seg = seg[:sp[0]] + seg[sp[1]:]
+    return seg
+
+
 def _renumber_ids(seg, used, counter):
     def new_id(m):
         while counter[0] in used:
@@ -461,7 +567,7 @@ def _renumber_ids(seg, used, counter):
     return seg
 
 
-def _apply_entry(P, t, top, members, entry, hdr=None):
+def _apply_entry(P, t, top, members, entry, hdr=None, hedit=None):
     """블록 하나를 entry(글·안쪽 글·표)대로 고친 XML."""
     seg = t[top["start"]:top["end"]]
     order = sorted(members, key=lambda x: x["start"])          # scan 순서와 같다
@@ -491,7 +597,11 @@ def _apply_entry(P, t, top, members, entry, hdr=None):
         if not rel:
             raise ValueError(f"{top['pid']} 블록에 표가 없습니다")
         seg = seg[:rel[0]] + rebuild_table(seg[rel[0]:rel[1]], spec["rows"], spec.get("widths"), int(spec.get("header", 1)),
-                                           hdr, spec.get("align")) + seg[rel[1]:]
+                                           hdr, spec.get("align"), hedit, spec.get("row_height")) + seg[rel[1]:]
+    if entry.get("keep") and hedit is not None:   # 이 블록을 다음 블록과 같은 쪽에(표 소개 줄 + 표)
+        ppm = re.search(r'paraPrIDRef="(\d+)"', seg[:seg.find(">")])
+        if ppm:
+            seg = _set_pp(seg, hedit.variant(ppm.group(1), keep=True))
     head_end = seg.find(">")
     head = seg[:head_end]
     want = "1" if entry.get("break") else "0"
@@ -503,6 +613,10 @@ def cmd_arrange(path, plan):
     """plan: {"blocks": ["p3", {"from": "p8", "text": "…", "texts": {"p9": "…"}, "table": {...}, "break": true, "plain": true}, …],
               "drop_other_sections": true}"""
     P = _P()
+    if plan.get("header_texts"):   # 머리말·꼬리말 글은 원래 pid로 먼저 바꿔 둔다(구조는 그대로라 pid가 안 바뀜)
+        miss = P.set_texts(path, plan["header_texts"])
+        if miss:
+            return {"ok": False, "reason": f"header_texts의 pid가 없습니다: {miss}"}
     infos, data, paras = P.model(path)
     by = {p["pid"]: p for p in paras}
     members = {}
@@ -529,6 +643,16 @@ def cmd_arrange(path, plan):
     used = {int(x) for n in secs for x in re.findall(r'(?:<hp:(?:%s)\b[^>]*?\bid="|\binstid=")(\d+)"' % SHAPES, texts_cache[n])}
     counter = [max([1000] + [u for u in used if u < 2 ** 31 - 10 ** 6]) + 1]
     seen, out, notes = set(), [], []
+    hedit = HeaderEdit(data["Contents/header.xml"].decode("utf-8"))
+    # 뼈대에서 뺀 블록에 든 머리말·꼬리말·쪽 번호는 새 첫 블록으로 옮긴다(양식 머리말이 사라지지 않게)
+    used_from = {e["from"] for e in entries}
+    for tp in tops0[1:]:
+        if tp["pid"] in used_from:
+            continue
+        kept = _page_controls(t0[tp["start"]:tp["end"]])
+        if kept:
+            ctrl = (ctrl[:-len("</hp:run>")] + kept + "</hp:run>") if ctrl else f'<hp:run charPrIDRef="0">{kept}</hp:run>'
+            notes.append(f"{tp['pid']} 블록의 머리말·꼬리말을 옮겼습니다")
     for e in entries:
         top = by[e["from"]]
         t = texts_cache[top["sec"]]
@@ -541,13 +665,24 @@ def cmd_arrange(path, plan):
         else:
             mem = members[e["from"]]
         try:
-            seg = _apply_entry(P, t, top, mem, e, data["Contents/header.xml"].decode("utf-8"))
+            seg = _apply_entry(P, t, top, mem, e, hedit.h, hedit)
         except (ValueError, IndexError) as ex:
             return {"ok": False, "reason": f"{e['from']}: {ex}"}
         if e["from"] in seen:
             seg = _renumber_ids(seg, used, counter)
+            seg = _strip_page_controls(seg)   # 같은 블록을 또 쓸 때 머리말이 겹치지 않게
         seen.add(e["from"])
         out.append(seg)
+    # keep: 바로 뒤 빈 간격 줄에도 '다음 문단과 함께'를 이어 켜야 다음 내용(표 등)까지 붙는다
+    for i, e in enumerate(entries):
+        if not e.get("keep"):
+            continue
+        j = i + 1
+        while j < len(out) and not P.NORM.sub("", re.sub(r"<[^>]+>", "", out[j])) and not re.search(r"<hp:(%s)[ >]" % SHAPES, out[j]):
+            ppm = re.search(r'paraPrIDRef="(\d+)"', out[j][:out[j].find(">")])
+            if ppm:
+                out[j] = _set_pp(out[j], hedit.variant(ppm.group(1), keep=True))
+            j += 1
     # 조판 부호를 첫 블록 맨 앞에
     if ctrl:
         h_end = out[0].find(">") + 1
@@ -559,6 +694,10 @@ def cmd_arrange(path, plan):
         dropped, infos = _drop_sections(infos, data, [target])
         if dropped:
             notes.append(f"구역 {len(dropped)}개를 지웠습니다")
+    data["Contents/header.xml"] = hedit.result().encode("utf-8")
+    infos, gone = _drop_unused_bindata(infos, data)
+    if gone:
+        notes.append(f"쓰지 않는 그림 {len(gone)}개를 지웠습니다")
     P.strip_lineseg(data)
     hx.save(path, infos, data)
     _, _, paras2 = P.model(path)

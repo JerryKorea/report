@@ -14,10 +14,12 @@ Claude는 작업본의 문단을 아래 명령으로 고치고, `serve`로 검�
         양식을 블록(바깥 문단) 목록으로: 상자·표 R행×C열·글·빈 줄, 상자·표 안 문단(inner). 뼈대 짜기 전에 본다.
     python paper.py arrange <작업본.hwpx> @뼈대.json
         블록을 원하는 순서·개수로 늘어놓아 본문을 새로 짠다(목록에 없는 블록은 지워짐).
-        {"blocks": ["p3", {"from": "p8", "text": "…", "texts": {"p9": "…"}, "table": {"rows": [[…]]}, "break": true}],
-         "drop_other_sections": true}
+        {"blocks": ["p3", {"from": "p8", "text": "…", "texts": {"p9": "…"}, "table": {"rows": [[…]]}, "keep": true, "break": true}],
+         "drop_other_sections": true, "header_texts": {"p34": "머리말 글"}}
+        keep: 다음 내용과 같은 쪽에. 머리말·꼬리말은 블록을 빼도 남고, 쓰지 않는 양식 그림은 지운다.
     python paper.py table <작업본.hwpx> <표 안 pid> @표.json
-        표를 양식 칸 모양으로 다시 만든다: {"rows": [["머리", …], […]], "widths": [1, 2], "align": ["c", "l"], "header": 1}
+        표를 양식 칸 모양으로 다시 만든다: {"rows": [["머리", …], […]], "widths": [1, 2], "align": ["c", "r"], "header": 1, "row_height": 2300}
+        align은 본문 열 정렬(c·l·j·r, 양식에 없는 정렬도 됨). 행 높이는 생략하면 한 줄 높이로 촘촘하게.
     python paper.py delete-section <작업본.hwpx> <구역 번호>
         뒤쪽 구역(붙임 서식 등)을 지운다.
     python paper.py set <작업본.hwpx> '{"p12": "새 글", "p13": "…"}'   또는   set <작업본.hwpx> @바꿀목록.json
@@ -472,7 +474,7 @@ NORM = re.compile(r"\s+")
 
 def link(svg, paras):
     """SVG의 줄(<text>)을 문단과 짝지어 data-pid를 붙인다. 줄은 문서 순서로 나온다고 본다."""
-    cand = [(p["pid"], NORM.sub("", p["text"])) for p in paras if NORM.sub("", p["text"])]
+    cand = [(p["pid"], KEYCLEAN.sub("", p["text"])) for p in paras if KEYCLEAN.sub("", p["text"])]
     i, used = 0, {}
     page = 0
     pieces, last = [], 0
@@ -508,6 +510,7 @@ def link(svg, paras):
     return out, line_page
 
 
+KEYCLEAN = re.compile(r"[\s-]+")   # 공백과 사용자 정의 글자(번호 상자 등)는 줄 맞추기에서 뺀다
 BULLET = re.compile(r"^[\-–·•Ÿ•]+")
 
 
@@ -516,9 +519,9 @@ def link_lines(texts, paras):
     cand = [(p["pid"], NORM.sub("", p["text"])) for p in paras if NORM.sub("", p["text"])]
     i, used, out = 0, {}, []
     for raw in texts:
-        key = NORM.sub("", raw)
+        key = KEYCLEAN.sub("", raw)
         pid = None
-        for k in (key, BULLET.sub("", key)):       # 자동 글머리(-, Ÿ)는 문단 글에 없다
+        for k in (key, BULLET.sub("", key), key[1:] if len(key) > 3 else ""):   # 자동 글머리(-, Ÿ)·번호 글자는 문단 글에 없을 수 있다
             if not k or pid:
                 continue
             for j in range(i, min(i + 15, len(cand))):
@@ -632,11 +635,21 @@ def attach_pids(pages, paras):
 SENT_END = ("함", "음", "임", "됨", "다", ".")
 
 
-def heading_like(text, look="", box=False):
+HEAD_FONTS = ("헤드라인", "견고딕", "울릉도", "중고딕", "태고딕", "그래픽", "견명조")
+
+
+def _pt(look):
+    m = re.search(r"([\d.]+)pt", look or "")
+    return float(m.group(1)) if m else 0.0
+
+
+def heading_like(text, look="", box=False, body_pt=0.0):
     """쪽 끝에 홀로 남으면 안 되는 제목 줄인가.
     □·■·①·1.·가.·Ⅰ로 시작하는 짧은 줄, 제목 상자, 꼬리표만 있는 글머리 줄(「ㅇ (연수 일정)」)은 제목.
     내용이 붙은 글머리 줄(「ㅇ (예산 과목) 교원 연수비」, 「◦ 희망 교사 …」)과 문장(…함.)은 제목이 아니다."""
     t = text.strip()
+    if t and "" <= t[0] <= "":   # 사용자 정의 글자(번호 상자 등)로 시작하면 번호 제목처럼 본다
+        return len(t) <= 25 and not t.endswith(SENT_END)
     if not t or len(t) > 40:
         return False
     if box:
@@ -653,12 +666,20 @@ def heading_like(text, look="", box=False):
         if re.fullmatch(r"[\(<\[]?[^()<>\[\]]{1,14}[\)>\]]", rest):
             return True                      # 꼬리표만: (연수 일정), <운영 방법>
         return "굵게" in look and len(rest) <= 15 and not rest.endswith(SENT_END)
-    return not t.endswith(SENT_END)
+    # 글머리 글자가 없는 줄(그림 글머리 항목 포함): 굵거나 본문보다 크거나 제목 글꼴일 때만 제목
+    if t.endswith(SENT_END) or len(t) > 30:
+        return False
+    big = body_pt and _pt(look) >= body_pt + 1
+    return "굵게" in look or bool(big) or any(f in (look or "") for f in HEAD_FONTS)
 
 
 def analyze(pages, paras, looks=None):
     """조판 결과 점검: 줄 끝에서 낱말이 잘린 곳, 쪽 끝에 홀로 남은 제목."""
     text = {p["pid"]: p for p in paras}
+    from collections import Counter
+    pts = Counter(_pt((looks or {}).get(p["pid"], "")) for p in paras if not p["table"] and NORM.sub("", p["text"]))
+    pts.pop(0.0, None)
+    body_pt = pts.most_common(1)[0][0] if pts else 0.0
     flat = [(n, l) for n, p in enumerate(pages, 1) for l in p["lines"] if l.get("pid")]
     splits = []
     for (n1, a), (n2, b) in zip(flat, flat[1:]):
@@ -680,7 +701,7 @@ def analyze(pages, paras, looks=None):
             continue
         if n == 1 and len(ls) <= 8:
             continue   # 줄이 적은 1쪽(표지)의 끝 줄(부서명 등)은 제목으로 보지 않는다
-        if para and not heading_like(para["text"], (looks or {}).get(last["pid"], ""), para.get("box")):
+        if para and not heading_like(para["text"], (looks or {}).get(last["pid"], ""), para.get("box"), body_pt):
             continue
         if (para and (not para["table"] or para.get("box")) and len(para["text"].strip()) <= 40 and last["y"] + last["h"] > 0.72
                 and sum(1 for l in ls if l["pid"] == last["pid"]) == 1 and nxt and nxt["pid"] != last["pid"]):
@@ -969,12 +990,15 @@ def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
                 if not any(b["text"] == o["text"] for b in breaks + skipped):   # 2차: 그래도 남으면 쪽 나눔
                     keep = orig + ".before-break"
                     shutil.copyfile(orig, keep)
+                    pages_before = pages
                     done_ = set_page_break(orig, o["pid"])
                     if done_:
                         _, pages2, _, _ = apply()
-                        if target_pages and pages2 > target_pages:   # 쪽수를 넘기면 쪽 나눔을 되돌리고 보고만
+                        # 쪽 나눔이 쪽수를 늘리면(목표를 넘거나 쪽이 하나 더 생김) 되돌리고 보고만
+                        if pages2 > pages_before or (target_pages and pages2 > target_pages):
                             shutil.copyfile(keep, orig)
                             skipped.append({"pid": o["pid"], "text": o["text"]})
+                            info, pages, splits, orphans = apply()
                         else:
                             breaks.append({"pid": done_, "text": o["text"]})
                             changed_ = True
@@ -1192,6 +1216,8 @@ class Session:
         m = re.search(r"\d+", str(want or ""))
         if m and pages > int(m.group()):
             warnings.append(f"고정 사항 쪽수 {m.group()}쪽인데 지금 {pages}쪽입니다(확정 때 맞춥니다)")
+        elif m and pages < int(m.group()):
+            warnings.append(f"고정 사항 쪽수 {m.group()}쪽인데 지금 {pages}쪽입니다(내용이 모자랍니다. 보강할지 정해 주세요)")
         locks = set(self.locks())
         rows, no = [], 0
         for p in paras:
@@ -1335,7 +1361,7 @@ def main():
         if hasattr(st_, "reconfigure"):
             st_.reconfigure(encoding="utf-8")
     a = sys.argv[1:]
-    if not a or a[0] in ("-h", "--help"):
+    if not a or a[0] in ("-h", "--help") or "--help" in a or "-h" in a:
         print(__doc__)
         return 0
     cmd, path = a[0], (a[1] if len(a) > 1 else "")

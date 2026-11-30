@@ -14,7 +14,7 @@
     python forms.py list --folder <폴더>                    등록된 양식 목록(JSON)
     python forms.py add <파일> --folder <폴더> --name "이름" --type 종류   양식 등록 (종류: 계획안·공문·가정통신문·회의록·기타)
               [--root]                                     연결한 폴더의 상위 `양식` 폴더가 이미 있으면 거기에 저장
-              [--fixed '{"학교명": "대왕중학교"}']          양식에 붙일 고정 사항(선택)
+              [--fixed '{"학교명": "○○중학교"}']          양식에 붙일 고정 사항(선택)
     python forms.py show <이름> --folder <폴더>                          양식 정보(JSON)
     python forms.py fix <이름> '{"학교명": "…"}' --folder <폴더>          고정 사항 추가·수정(값을 ""로 주면 삭제)
     python forms.py copy <이름> <작업폴더>\시안 --folder <작업폴더>        작업본.hwpx와 고정.json(양식의 고정 사항)을 만든다
@@ -122,10 +122,16 @@ def cmd_add(path, name, kind, fixed, prefer_existing=False):
     else:
         notes.append("한글이 없어 미리보기 그림은 만들지 않았습니다")
     # 글·글꼴 요약
+    kd = shutil.which("kordoc")
+    kcmd = [kd] if kd else ([shutil.which("npx"), "-y", "kordoc@4.7.2"] if shutil.which("npx") else None)
     try:
-        subprocess.run(["kordoc", base, "-o", os.path.join(d, "본문.md"), "--silent"], capture_output=True, shell=(os.name == "nt"))
+        if not kcmd:
+            raise FileNotFoundError
+        subprocess.run(kcmd + [base, "-o", os.path.join(d, "본문.md"), "--silent"], capture_output=True, timeout=180)
     except Exception:
-        notes.append("kordoc이 없어 본문.md는 만들지 않았습니다")
+        pass
+    if not os.path.exists(os.path.join(d, "본문.md")):
+        notes.append("kordoc(Node.js)이 없어 본문.md는 만들지 않았습니다")
     style = run_py("hwpx_edit.py", "style-report", base)
     fonts = []
     for c in sorted(style.get("chars", []), key=lambda c: -c.get("runs", 0))[:6]:
