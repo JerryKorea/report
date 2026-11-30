@@ -210,6 +210,14 @@ def main():
         if os.path.exists(dst):
             return out({"ok": False, "reason": "작업본.hwpx가 이미 있습니다(덮어쓰지 않음)", "path": dst}, 1)
         shutil.copyfile(os.path.join(d, "바탕.hwpx"), dst)
+        try:   # 양식 문서 정보의 작성자·옛 제목·미리보기 글은 새 문서에 남기지 않는다
+            sys.path.insert(0, HERE)
+            import hwpx_edit as hx
+            infos_, data_ = hx.load(dst)
+            hx.scrub_meta(data_, title="")
+            hx.save(dst, infos_, data_)
+        except Exception:
+            pass
         fx = os.path.join(dst_dir, "고정.json")   # 양식에 붙은 고정 사항을 이 문서의 고정 사항으로
         cur = json.load(open(fx, encoding="utf-8-sig")) if os.path.exists(fx) else {}
         merged = {("쪽수" if k == "분량" else k): v for k, v in {**meta.get("fixed", {}), **cur}.items()}

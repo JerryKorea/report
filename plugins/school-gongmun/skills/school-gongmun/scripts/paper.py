@@ -36,7 +36,7 @@ Claude는 작업본의 문단을 아래 명령으로 고치고, `serve`로 검�
         그 칸이 든 표 행을 복제해 바로 아래에 붙인다(행 수·주소 자동 조정). 새 행의 글은 비운다.
     python paper.py keep <작업본.hwpx> <pid> [<pid> …] [--off]
         그 문단에 '다음 문단과 함께'를 켠다(표를 소개하는 줄·절 제목이 표·내용과 떨어지지 않게). 그 문단만 바뀐다.
-    python paper.py break <작업본.hwpx> <pid>
+    python paper.py break <작업본.hwpx> <pid> [--off]
         그 문단부터 새 쪽에서 시작(쪽 나눔). fit이 알려 준 '쪽 끝에 홀로 남은 제목'을 다음 쪽으로 넘길 때.
     python paper.py delete-row <작업본.hwpx> <칸 안 문단 pid>
         그 칸이 든 표 행을 지운다.
@@ -250,6 +250,21 @@ def _set_in_section(t, p, new):
     return t[:p["start"]] + seg + t[p["end"]:]
 
 
+HYPER = re.compile(r'<hp:ctrl>\s*<hp:fieldBegin [^>]*type="HYPERLINK".*?</hp:fieldBegin>\s*</hp:ctrl>', re.S)
+
+
+def _strip_links(seg):
+    """문단 안 하이퍼링크(필드 시작·끝)를 지운다. 글은 남긴다."""
+    ids = re.findall(r'<hp:fieldBegin [^>]*?id="(\d+)"[^>]*type="HYPERLINK"', seg) + \
+        re.findall(r'<hp:fieldBegin [^>]*type="HYPERLINK"[^>]*?\bid="(\d+)"', seg)
+    if not ids:
+        return seg
+    seg = HYPER.sub("", seg)
+    for i in set(ids):
+        seg = re.sub(r'<hp:ctrl>\s*<hp:fieldEnd [^>]*beginIDRef="%s"[^>]*/>\s*</hp:ctrl>' % i, "", seg)
+    return seg
+
+
 def set_texts(path, changes, out=None):
     """changes: {pid: 새 글}. 같은 section 안에서는 뒤쪽부터 바꿔 위치가 어긋나지 않게 한다."""
     infos, data, paras = model(path)
@@ -259,7 +274,15 @@ def set_texts(path, changes, out=None):
         t = data[n].decode("utf-8")
         targets = sorted((by[k] for k in changes if k in by and by[k]["sec"] == n), key=lambda p: -p["start"])
         for p in targets:
-            t = _set_in_section(t, p, changes[p["pid"]])
+            new = str(changes[p["pid"]])
+            seg = t[p["start"]:p["end"]]
+            q = dict(p, start=0, end=len(seg), t=[(x - p["start"], y - p["start"]) for x, y in p["t"]])
+            if "\n" in new and not re.search(r"<hp:tbl[ >]", seg):   # 줄마다 같은 모양 문단
+                seg2 = "".join(_set_in_section(seg, q, ln) for ln in new.split("\n"))
+            else:
+                seg2 = _set_in_section(seg, q, new)
+            seg2 = _strip_links(seg2)   # 양식의 옛 누리집 주소(하이퍼링크)가 새 글에 남지 않게
+            t = t[:p["start"]] + seg2 + t[p["end"]:]
         data[n] = t.encode("utf-8")
     strip_lineseg(data)
     hx.save(out or path, infos, data)
@@ -311,6 +334,10 @@ def cmd_delete(path, pids, force=False):
                 own = [x for x in scan(t[cell[0]:cell[1]])]
                 if len(own) <= 1:
                     t = _set_in_section(t, p, "")
+                    if force:   # 칸 안 그림(로고 등)·글상자도 함께 지운다
+                        seg = t[p["start"]:p["end"]]
+                        seg2 = re.sub(r"<hp:(pic|rect|ellipse|container|ole)\b[^>]*>.*?</hp:\1>", "", seg, flags=re.S)
+                        t = t[:p["start"]] + seg2 + t[p["end"]:]
                     emptied.append(p["pid"])
                     continue
             t = t[:p["start"]] + t[p["end"]:]
@@ -649,6 +676,8 @@ def _pt(look):
 
 
 def heading_like(text, look="", box=False, body_pt=0.0):
+    if re.search(r"[:：]\s*\S", text.strip()):   # 「주    관: ○○중학교」처럼 꼬리표: 값 줄은 목록 항목
+        return False
     """쪽 끝에 홀로 남으면 안 되는 제목 줄인가.
     □·■·①·1.·가.·Ⅰ로 시작하는 짧은 줄, 제목 상자, 꼬리표만 있는 글머리 줄(「ㅇ (연수 일정)」)은 제목.
     내용이 붙은 글머리 줄(「ㅇ (예산 과목) 교원 연수비」, 「◦ 희망 교사 …」)과 문장(…함.)은 제목이 아니다."""
@@ -706,8 +735,9 @@ def analyze(pages, paras, looks=None):
             continue
         if n == 1 and len(ls) <= 8:
             continue   # 줄이 적은 1쪽(표지)의 끝 줄(부서명 등)은 제목으로 보지 않는다
-        intro = bool(para and nxt_para and nxt_para.get("table") and not para["table"]
-                     and len(para["text"].strip()) <= 20 and not para["text"].strip().endswith(SENT_END))
+        intro = bool(para and nxt_para and nxt_para.get("table") and not nxt_para.get("box") and not para["table"]
+                     and len(para["text"].strip()) <= 20 and not para["text"].strip().endswith(SENT_END)
+                     and not re.search(r"[:：]\s*\S", para["text"]))
         if para and not intro and not heading_like(para["text"], (looks or {}).get(last["pid"], ""), para.get("box"), body_pt):
             continue
         if (para and (not para["table"] or para.get("box")) and len(para["text"].strip()) <= 40 and last["y"] + last["h"] > 0.72
@@ -894,8 +924,8 @@ def _measure(path, paras):
 LAST_FILL = []
 
 
-def set_page_break(path, pid):
-    """pid가 든 바깥 문단(제목 상자면 상자를 품은 문단)부터 새 쪽에서 시작하게 한다."""
+def set_page_break(path, pid, on=True):
+    """pid가 든 바깥 문단(제목 상자면 상자를 품은 문단)부터 새 쪽에서 시작하게 한다(on=False면 그 쪽 나눔을 없앤다)."""
     infos, data, paras = model(path)
     p = next((x for x in paras if x["pid"] == pid), None)
     if not p:
@@ -904,7 +934,8 @@ def set_page_break(path, pid):
     t = data[o["sec"]].decode("utf-8")
     head_end = t.find(">", o["start"])
     head = t[o["start"]:head_end]
-    head = re.sub(r'pageBreak="0"', 'pageBreak="1"', head) if 'pageBreak="' in head else head + ' pageBreak="1"'
+    want = "1" if on else "0"
+    head = re.sub(r'pageBreak="\d"', f'pageBreak="{want}"', head) if 'pageBreak="' in head else head + f' pageBreak="{want}"'
     data[o["sec"]] = (t[:o["start"]] + head + t[head_end:]).encode("utf-8")
     strip_lineseg(data)
     hx.save(path, infos, data)
@@ -1157,11 +1188,12 @@ def enforce_locks(path, rec):
     _, _, paras = model(path)
     ne = [p for p in paras if NORM.sub("", p["text"])]
     texts = [p["text"] for p in ne]
+    ntexts = {NORM.sub("", x) for x in texts}
     locked_texts = {x["text"] for x in items}
     fix, warn = {}, []
     for it in items:
         txt = it["text"]
-        if txt in texts:
+        if txt in texts or NORM.sub("", txt) in ntexts:
             continue
         best = None
         for i, p in enumerate(ne):                       # 1) 앞뒤 문단이 같은 자리
@@ -1221,9 +1253,13 @@ class Session:
         _, _, paras = model(self.path)
         ne = [p for p in paras if NORM.sub("", p["text"])]
         pos = {p["text"]: i for i, p in enumerate(ne)}
+        npos = {NORM.sub("", p["text"]): i for i, p in enumerate(ne)}
         items = []
         for t in dict.fromkeys(texts):
             i = pos.get(t)
+            if i is None and NORM.sub("", t) in npos:   # 앞 공백 등만 다르면 문서의 실제 글로 맞춘다
+                i = npos[NORM.sub("", t)]
+                t = ne[i]["text"]
             items.append({"text": t, "prev": ne[i - 1]["text"] if i not in (None, 0) else None,
                           "next": ne[i + 1]["text"] if i is not None and i + 1 < len(ne) else None})
         json.dump(items, open(self.lock_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
@@ -1455,9 +1491,11 @@ def main():
     elif cmd == "delete":
         res = cmd_delete(path, [x for x in a[2:] if re.fullmatch(r"p\d+", x)], "--force" in a)
     elif cmd == "break":
-        o = set_page_break(path, a[2])
+        off = "--off" in a
+        o = set_page_break(path, a[2], not off)
         res = {"ok": bool(o), "pid": a[2], "applied_to": o,
-               "note": "이 문단(제목 상자면 상자 전체)부터 새 쪽에서 시작합니다." if o else f"{a[2]} 없음"}
+               "note": (("그 문단 앞의 쪽 나눔을 없앴습니다." if off else "이 문단(제목 상자면 상자 전체)부터 새 쪽에서 시작합니다.")
+                        if o else f"{a[2]} 없음")}
     elif cmd == "clone-row":
         res = cmd_clone_row(path, a[2], int(a[a.index("--count") + 1]) if "--count" in a else 1)
     elif cmd == "delete-row":

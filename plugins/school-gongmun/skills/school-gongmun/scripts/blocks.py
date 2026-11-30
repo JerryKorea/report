@@ -181,6 +181,28 @@ class HeaderEdit:
         self.cnext += 1
         return self.made[key]
 
+    def border_variant(self, bf, top_thin=False, bottom_thin=False):
+        """칸 테두리를 복제해 위·아래 선을 가는 안쪽 선으로(양식 표의 본문 행이 하나뿐이라 그 행의 굵은 아래선이 행마다 복사될 때)."""
+        key = ("b", bf, top_thin, bottom_thin)
+        if key in self.made:
+            return self.made[key]
+        m = re.search(r'<hh:borderFill id="%s"[ >].*?</hh:borderFill>' % bf, self._all(), re.S)
+        if not m or not (top_thin or bottom_thin):
+            return bf
+        x = m.group()
+        lb = re.search(r'<hh:leftBorder type="(\w+)" width="([\d.]+) mm" color="([^"]+)"', x)
+        if lb and lb.group(1) != "NONE" and float(lb.group(2)) <= 0.2:
+            thin = f'type="{lb.group(1)}" width="{lb.group(2)} mm" color="{lb.group(3)}"'
+        else:
+            col = re.search(r'<hh:bottomBorder [^>]*color="([^"]+)"', x)
+            thin = f'type="SOLID" width="0.12 mm" color="{col.group(1) if col else "#000000"}"'
+        if top_thin:
+            x = re.sub(r'<hh:topBorder [^>]*/>', f'<hh:topBorder {thin}/>', x, count=1)
+        if bottom_thin:
+            x = re.sub(r'<hh:bottomBorder [^>]*/>', f'<hh:bottomBorder {thin}/>', x, count=1)
+        self.made[key] = self.add_borderfill(x)
+        return self.made[key]
+
     def add_borderfill(self, xml):
         if not hasattr(self, "bnext"):
             ids = [int(x) for x in re.findall(r'<hh:borderFill id="(\d+)"', self.h)]
@@ -533,6 +555,11 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
             tail = x[tail_at:]
             tail = re.sub(r'<hp:cellAddr colAddr="\d+" rowAddr="\d+"', f'<hp:cellAddr colAddr="{ci}" rowAddr="{ri}"', tail, count=1)
             tail = re.sub(r'<hp:cellSpan colSpan="\d+" rowSpan="\d+"', '<hp:cellSpan colSpan="1" rowSpan="1"', tail, count=1)
+            if hedit is not None and R <= 2 and ri >= header:   # 양식 표 본문 행이 하나뿐: 안쪽 가로선은 가늘게
+                bfm = re.search(r'(<hp:tc [^>]*?borderFillIDRef=")(\d+)"', x)
+                if bfm:
+                    nb_ = hedit.border_variant(bfm.group(2), top_thin=ri > header, bottom_thin=ri < len(rows) - 1)
+                    x = x[:bfm.start(2)] + nb_ + x[bfm.end(2):]
             rh = row_h(src["h"])
             tail = re.sub(r'<hp:cellSz width="\d+" height="\d+"', f'<hp:cellSz width="{ws[ci]}" height="{rh}"', tail, count=1)
             tail = re.sub(r'<hp:cellMargin left="(\d+)" right="(\d+)"',
@@ -705,6 +732,7 @@ def _refresh_meta(data, sec_xml):
     texts = [_h.unescape(re.sub(r"<[^>]+>", "", x)) for x in re.findall(r"<hp:t>(.*?)</hp:t>", sec_xml, re.S)]
     texts = [x.strip() for x in texts if x.strip()]
     title = next((x for x in texts if len(x) >= 6), texts[0] if texts else "")
+    hx.scrub_meta(data)
     for k in [k for k in data if k.endswith("content.hpf")]:
         x = data[k].decode("utf-8")
         x = re.sub(r"(<opf:title>)(.*?)(</opf:title>)", lambda m: m.group(1) + _h.escape(title[:80]) + m.group(3), x, count=1, flags=re.S)
@@ -790,9 +818,9 @@ def _apply_entry(P, t, top, members, entry, hdr=None, hedit=None, ctx=None):
         has_obj = bool(re.search(r"<hp:(%s)[ >]" % SHAPES, sub))
         if not q["t"] and has_obj:
             raise ValueError(f"{k}는 표·상자를 품은 문단이라 글을 넣을 수 없습니다. 안쪽 문단 pid를 texts로 주세요")
-        lines = str(v).split("\n") if not has_obj else [str(v)]
+        lines = str(v).split("\n") if not re.search(r"<hp:tbl[ >]", sub) and (q["t"] or not has_obj) else [str(v)]
         made = []
-        for ln in lines:   # 줄마다 같은 모양의 문단 하나씩(칸 안 두 줄 제목 등)
+        for li, ln in enumerate(lines):   # 줄마다 같은 모양의 문단 하나씩(칸 안 두 줄 제목, 그림 글머리 항목 등)
             if plain and not has_obj:
                 made.append(_set_plain(sub, ln))
             else:
@@ -837,6 +865,15 @@ def _apply_entry(P, t, top, members, entry, hdr=None, hedit=None, ctx=None):
             ppm = re.search(r'paraPrIDRef="(\d+)"', px[:px.find(">")])
             return _set_pp(px, hedit.variant(ppm.group(1), keep=True)) if ppm else px
         seg = _each_line(seg, keep_line)
+    extra = ""
+    if entry.get("cover"):   # 이 블록이 있는 쪽(표지)의 쪽 번호 감추기
+        extra += '<hp:ctrl><hp:pageHiding hideHeader="0" hideFooter="0" hideMasterPage="0" hideBorder="0" hideFill="0" hidePageNum="1"/></hp:ctrl>'
+    if entry.get("number_from"):   # 이 블록부터 쪽 번호를 n으로 새로 매기기(표지 다음 본문 첫 블록에)
+        extra += f'<hp:ctrl><hp:newNum num="{int(entry["number_from"])}" numType="PAGE"/></hp:ctrl>'
+    if extra:
+        cpm = re.search(r'charPrIDRef="(\d+)"', seg)
+        h_end = seg.find(">") + 1
+        seg = seg[:h_end] + f'<hp:run charPrIDRef="{cpm.group(1) if cpm else 0}">{extra}</hp:run>' + seg[h_end:]
     head_end = seg.find(">")
     head = seg[:head_end]
     want = "1" if entry.get("break") else "0"
@@ -919,7 +956,7 @@ def cmd_arrange(path, plan):
             seg = _renumber_ids(seg, used, counter)
             seg = _strip_page_controls(seg)   # 같은 블록을 또 쓸 때 머리말이 겹치지 않게
         seen.add(e["from"])
-        out.append(_strip_numbering(seg))
+        out.append(seg if (e.get("cover") or e.get("number_from")) else _strip_numbering(seg))
     # keep: 바로 뒤 빈 간격 줄에도 '다음 문단과 함께'를 이어 켜야 다음 내용(표 등)까지 붙는다
     for i, e in enumerate(entries):
         if not e.get("keep"):

@@ -99,6 +99,22 @@ def save(path, infos, data):
             time.sleep(1.5)
 
 
+def scrub_meta(data, title=None):
+    """문서 정보에서 원래 작성자·저장한 사람·주제·설명·키워드·날짜 글을 지우고 제목을 바꾼다(양식의 개인정보가 새 문서에 남지 않게)."""
+    import html as _h
+    for k in [k for k in data if k.endswith("content.hpf")]:
+        x = data[k].decode("utf-8")
+        for name in ("creator", "lastsaveby", "subject", "description", "keyword", "date"):
+            x = re.sub(r'(<opf:meta name="%s"[^>]*?)(?:/>|>.*?</opf:meta>)' % name,
+                       lambda m: m.group(1).replace(' xml:space="preserve"', "") + "/>", x, flags=re.S)
+        if title is not None:
+            x = re.sub(r"<opf:title>.*?</opf:title>|<opf:title/>", "<opf:title>" + _h.escape(title[:80]) + "</opf:title>", x, count=1, flags=re.S)
+        data[k] = x.encode("utf-8")
+    if title is not None and "Preview/PrvText.txt" in data and not title:
+        _, enc = decode_preview(data["Preview/PrvText.txt"])
+        data["Preview/PrvText.txt"] = "".encode(enc)
+
+
 def sections(data):
     return sorted(n for n in data if re.match(r"Contents/section\d+\.xml$", n))
 
