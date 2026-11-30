@@ -624,7 +624,7 @@ def cmd_text(src):
 
 def main():
     a = sys.argv[1:]
-    if not a or a[0] in ("-h", "--help"):
+    if not a or a[0] in ("-h", "--help") or "--help" in a or "-h" in a:
         print(__doc__)
         return 0
 

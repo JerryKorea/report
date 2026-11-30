@@ -17,8 +17,7 @@ Claude는 작업본의 문단을 아래 명령으로 고치고, `serve`로 검�
         {"blocks": ["p3", {"from": "p8", "text": "…", "texts": {"p9": "…"}, "table": {"rows": [[…]]}, "keep": true, "break": true}],
          "drop_other_sections": true, "header_texts": {"p34": "머리말 글"}}
         keep: 다음 내용과 같은 쪽에. 머리말·꼬리말은 블록을 빼도 남고, 쓰지 않는 양식 그림은 지운다.
-        블록마다 "align": "c|l|r|j", "bold": true/false, "pt": 12 (그 줄만). 글에 
-을 넣으면 같은 모양 문단 여러 줄.
+        블록마다 "align": "c|l|r|j", "bold": true/false, "pt": 12 (그 줄만). 글에 \\n을 넣으면 같은 모양 문단 여러 줄.
         표가 없는 블록에 "table"을 주면 기본 표 디자인을 이 문서 본문 글꼴로 만들어 넣는다(양식에 표가 없을 때).
     python paper.py table <작업본.hwpx> <표 안 pid> @표.json
         표를 양식 칸 모양으로 다시 만든다: {"rows": [["머리", …], […]], "widths": [1, 2], "align": ["c", "r"], "header": 1, "row_height": 2300}
@@ -35,6 +34,8 @@ Claude는 작업본의 문단을 아래 명령으로 고치고, `serve`로 검�
         문단 지우기(표 칸의 마지막 문단은 글만 비운다). 표·상자·그림을 품은 문단은 --force 없이는 지우지 않는다.
     python paper.py clone-row <작업본.hwpx> <칸 안 문단 pid> [--count N]
         그 칸이 든 표 행을 복제해 바로 아래에 붙인다(행 수·주소 자동 조정). 새 행의 글은 비운다.
+    python paper.py keep <작업본.hwpx> <pid> [<pid> …] [--off]
+        그 문단에 '다음 문단과 함께'를 켠다(표를 소개하는 줄·절 제목이 표·내용과 떨어지지 않게). 그 문단만 바뀐다.
     python paper.py break <작업본.hwpx> <pid>
         그 문단부터 새 쪽에서 시작(쪽 나눔). fit이 알려 준 '쪽 끝에 홀로 남은 제목'을 다음 쪽으로 넘길 때.
     python paper.py delete-row <작업본.hwpx> <칸 안 문단 pid>
@@ -705,7 +706,9 @@ def analyze(pages, paras, looks=None):
             continue
         if n == 1 and len(ls) <= 8:
             continue   # 줄이 적은 1쪽(표지)의 끝 줄(부서명 등)은 제목으로 보지 않는다
-        if para and not heading_like(para["text"], (looks or {}).get(last["pid"], ""), para.get("box"), body_pt):
+        intro = bool(para and nxt_para and nxt_para.get("table") and not para["table"]
+                     and len(para["text"].strip()) <= 20 and not para["text"].strip().endswith(SENT_END))
+        if para and not intro and not heading_like(para["text"], (looks or {}).get(last["pid"], ""), para.get("box"), body_pt):
             continue
         if (para and (not para["table"] or para.get("box")) and len(para["text"].strip()) <= 40 and last["y"] + last["h"] > 0.72
                 and sum(1 for l in ls if l["pid"] == last["pid"]) == 1 and nxt and nxt["pid"] != last["pid"]):
@@ -866,11 +869,19 @@ def _measure(path, paras):
     """한글 조판으로 문단별 줄 수·마지막 줄 비율, 쪽 수, 낱말 잘림·홀로 남은 제목을 잰다."""
     pages = render_hangul(path)
     attach_pids(pages, paras)
-    per = {}
-    for p in pages:
+    rows = {}
+    for n, p in enumerate(pages):
         for l in p["lines"]:
-            if l.get("pid"):
-                per.setdefault(l["pid"], []).append(l["w"])
+            if not l.get("pid"):
+                continue
+            lst = rows.setdefault(l["pid"], [])
+            for r in lst:   # 같은 쪽·같은 높이의 조각(탭으로 띄운 「붙임」 등)은 한 줄
+                if r[0] == n and abs(r[1] - l["y"]) < l["h"] * 0.5:
+                    r[2], r[3] = max(r[2], l["x"] + l["w"]), min(r[3], l["x"])
+                    break
+            else:
+                lst.append([n, l["y"], l["x"] + l["w"], l["x"]])
+    per = {pid: [r[2] - r[3] for r in lst] for pid, lst in rows.items()}
     info = {pid: ({"lines": len(ws), "tail": ws[-1] / max(ws[:-1])} if len(ws) >= 2 else {"lines": 1, "tail": 1.0})
             for pid, ws in per.items()}
     _, data, _ = model(path)
@@ -949,7 +960,9 @@ def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
     if report_only:
         info, pages, splits, orphans = _measure(path, paras)
         short = [{"pid": k, "text": text[k].strip()[:30]} for k, v in info.items() if v["lines"] >= 2 and v["tail"] <= SHORT_TAIL]
-        return {"ok": True, "report_only": True, "pages": pages, "target_pages": target_pages, "page_fill": list(LAST_FILL),
+        fill_ = list(LAST_FILL)
+        return {"ok": True, "report_only": True, "pages": pages, "target_pages": target_pages, "page_fill": fill_,
+                "sparse_pages": [i + 1 for i, f in enumerate(fill_[:-1]) if f < 0.65], "last_page_fill": fill_[-1] if fill_ else None,
                 "underfill": bool(target_pages and pages < target_pages),
                 "word_splits": splits, "orphan_headings": orphans, "short_tails": short}
     base = _restore_base(path)
@@ -1416,6 +1429,9 @@ def main():
             with open(out_p, "w", encoding="utf-8") as f:
                 json.dump(res, f, ensure_ascii=False, indent=0)
             res = {"ok": True, "out": os.path.abspath(out_p), "count": len(res)}
+    elif cmd == "keep":
+        import blocks
+        res = blocks.cmd_keep(path, [x for x in a[2:] if re.fullmatch(r"p\d+", x)], "--off" not in a)
     elif cmd in ("outline", "arrange", "table", "delete-section"):
         import blocks
         if cmd == "outline":

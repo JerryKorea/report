@@ -123,15 +123,19 @@ class HeaderEdit:
         ids = [int(x) for x in re.findall(r'<hh:paraPr id="(\d+)"', hdr)]
         self.next = (max(ids) + 1) if ids else 1
 
+    def _all(self):
+        """원래 header + 이번에 새로 만든 모양들(새 모양에서 또 변형을 만들 수 있게)."""
+        return self.h + "".join(self.defs) + "".join(getattr(self, "cdefs", [])) + "".join(getattr(self, "bdefs", []))
+
     def align_of(self, pp):
-        m = re.search(r'<hh:paraPr id="%s"[ >].*?<hh:align horizontal="(\w+)"' % pp, self.h, re.S)
+        m = re.search(r'<hh:paraPr id="%s"[ >].*?<hh:align horizontal="(\w+)"' % pp, self._all(), re.S)
         return m.group(1) if m else ""
 
     def variant(self, pp, align=None, keep=None):
         key = (pp, align, keep)
         if key in self.made:
             return self.made[key]
-        m = re.search(r'<hh:paraPr id="%s"[ >].*?</hh:paraPr>' % pp, self.h, re.S)
+        m = re.search(r'<hh:paraPr id="%s"[ >].*?</hh:paraPr>' % pp, self._all(), re.S)
         if not m:
             return pp
         x = re.sub(r'<hh:paraPr id="\d+"', f'<hh:paraPr id="{self.next}"', m.group(), count=1)
@@ -145,11 +149,11 @@ class HeaderEdit:
         return self.made[key]
 
     def char_pt(self, cp):
-        m = re.search(r'<hh:charPr id="%s" height="(\d+)"' % cp, self.h)
+        m = re.search(r'<hh:charPr id="%s" height="(\d+)"' % cp, self._all())
         return int(m.group(1)) / 100 if m else 0.0
 
     def char_bold(self, cp):
-        m = re.search(r'<hh:charPr id="%s"[ >].*?</hh:charPr>' % cp, self.h, re.S)
+        m = re.search(r'<hh:charPr id="%s"[ >].*?</hh:charPr>' % cp, self._all(), re.S)
         return bool(m and "<hh:bold" in m.group())
 
     def char_variant(self, cp, pt=None, bold=None):
@@ -159,7 +163,7 @@ class HeaderEdit:
             return self.made[key]
         if (pt is None or abs(self.char_pt(cp) - pt) < 0.05) and (bold is None or self.char_bold(cp) == bold):
             return cp
-        m = re.search(r'<hh:charPr id="%s"[ >].*?</hh:charPr>' % cp, self.h, re.S)
+        m = re.search(r'<hh:charPr id="%s"[ >].*?</hh:charPr>' % cp, self._all(), re.S)
         if not m:
             return cp
         if not hasattr(self, "cnext"):
@@ -216,7 +220,7 @@ def _set_chars(pxml, cp):
 
 
 # ---------- 표 없는 양식용 기본 표(플러그인 기본 계획안 양식의 표 디자인을 이 문서로 옮김)
-def default_table_para(hedit, char_id, para_id, total_width):
+def default_table_para(hedit, char_id, para_id, total_width, font_pt=None):
     """기본 양식의 6행×3열 표가 든 문단 XML을 이 문서의 글자·문단 모양과 새 테두리 id로 바꿔 돌려준다."""
     import zipfile
     here = os.path.dirname(os.path.abspath(__file__))
@@ -236,13 +240,15 @@ def default_table_para(hedit, char_id, para_id, total_width):
     # 머리행 칸은 굵게, 나머지는 본문 글자
     rows = hx.top_rows(para[para.find("<hp:tbl"):])
     off = para.find("<hp:tbl")
-    head_cp = hedit.char_variant(char_id, bold=True)
+    body_cp = hedit.char_variant(char_id, pt=font_pt, bold=False) if font_pt else char_id
+    head_cp = hedit.char_variant(char_id, pt=font_pt, bold=True)
+    cell_pp = hedit.variant(para_id, align="CENTER")
     if rows:
         a, b = rows[0]
         r0 = re.sub(r'charPrIDRef="\d+"', f'charPrIDRef="{head_cp}"', para[off + a:off + b])
         para = para[:off + a] + r0 + para[off + b:]
-    para = re.sub(r'charPrIDRef="(\d+)"', lambda m: m.group(0) if m.group(1) == head_cp else f'charPrIDRef="{char_id}"', para)
-    para = re.sub(r'paraPrIDRef="\d+"', f'paraPrIDRef="{para_id}"', para)
+    para = re.sub(r'charPrIDRef="(\d+)"', lambda m: m.group(0) if m.group(1) == head_cp else f'charPrIDRef="{body_cp}"', para)
+    para = re.sub(r'paraPrIDRef="\d+"', f'paraPrIDRef="{cell_pp}"', para)
     # 바깥 문단은 가운데 정렬, 너비는 이 문서 본문 너비에 맞춤
     para = _set_pp(para, hedit.variant(para_id, align="CENTER"))
     return para
@@ -427,7 +433,7 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
 
     R = len(orig)
     head_tpl = plain_cells(orig[0])
-    body_i = 1 if R >= 3 else R - 1
+    body_i = R // 2 if R >= 3 else R - 1   # 머리행 바로 아래 행은 위가 이중선인 경우가 많아 가운데 행을 본보기로
     body_tpl = plain_cells(orig[body_i]) if orig[body_i] else head_tpl
     last_tpl = plain_cells(orig[-1]) if orig[-1] else body_tpl
     if header == 0:
@@ -506,6 +512,8 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
             else:
                 wb = False
             wa = want_align(ci)
+            if str(text).strip().replace(" ", "") in ("합계", "계", "소계", "총계", "총액"):
+                wa = "CENTER"
             if wa and hedit is not None and ri >= header:   # 정렬 지정: 같은 문단 모양을 복제해 정렬만 바꾼다
                 ppm = re.search(r'paraPrIDRef="(\d+)"', first)
                 if ppm and hedit.align_of(ppm.group(1)) != wa:
@@ -515,7 +523,7 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
                 if cpm:
                     cur = hedit.char_pt(cpm.group(1))
                     tgt = font_pt or (max(10.0, min(12.0, body_pt - 2)) if body_pt and cur > body_pt else None)
-                    if tgt and abs(cur - tgt) >= 0.05 or (ri >= header and ci > 0 and hedit.char_bold(cpm.group(1)) and body_pt and cur > body_pt):
+                    if tgt and abs(cur - tgt) >= 0.05 or (ri >= header and ci > 0 and hedit.char_bold(cpm.group(1))):
                         nb = None if ri < header else (False if ci > 0 else None)
                         first = re.sub(r'charPrIDRef="\d+"', f'charPrIDRef="{hedit.char_variant(cpm.group(1), pt=tgt, bold=nb)}"', first)
             paras_xml = "".join(_one_run_para(first, line, bold_ids | _new_bold(hedit), wb) for line in str(text).split(chr(10)))
@@ -527,6 +535,9 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
             tail = re.sub(r'<hp:cellSpan colSpan="\d+" rowSpan="\d+"', '<hp:cellSpan colSpan="1" rowSpan="1"', tail, count=1)
             rh = row_h(src["h"])
             tail = re.sub(r'<hp:cellSz width="\d+" height="\d+"', f'<hp:cellSz width="{ws[ci]}" height="{rh}"', tail, count=1)
+            tail = re.sub(r'<hp:cellMargin left="(\d+)" right="(\d+)"',
+                          lambda m: f'<hp:cellMargin left="{max(int(m.group(1)), 425)}" right="{max(int(m.group(2)), 425)}"', tail, count=1)
+            x = re.sub(r'(<hp:tc [^>]*?hasMargin=")0"', r'\g<1>1"', x, count=1)
             cells.append(x[:tail_at] + tail)
         heights.append(max(row_h(pick(tpl, ci)["h"]) for ci in range(ncol)))
         new_rows.append("<hp:tr>" + "".join(cells) + "</hp:tr>")
@@ -739,6 +750,24 @@ def _renumber_ids(seg, used, counter):
     return seg
 
 
+def _each_line(seg, fn):
+    """seg 안의 맨 바깥 문단(줄 나눔 \n으로 여러 개일 수 있음)마다 fn을 적용."""
+    out, depth, st, last = [], 0, 0, 0
+    for m in re.finditer(r"<hp:p[ >]|</hp:p>", seg):
+        if m.group().startswith("<hp:p"):
+            if depth == 0:
+                st = m.start()
+            depth += 1
+        else:
+            depth -= 1
+            if depth == 0:
+                out.append(seg[last:st])
+                out.append(fn(seg[st:m.end()]))
+                last = m.end()
+    out.append(seg[last:])
+    return "".join(out)
+
+
 def _apply_entry(P, t, top, members, entry, hdr=None, hedit=None, ctx=None):
     """블록 하나를 entry(글·안쪽 글·표·정렬·굵게·크기·keep·break)대로 고친 XML."""
     ctx = ctx or {}
@@ -778,10 +807,10 @@ def _apply_entry(P, t, top, members, entry, hdr=None, hedit=None, ctx=None):
                 raise ValueError(f"{top['pid']} 블록에 표가 없습니다")
             ppm = re.search(r'paraPrIDRef="(\d+)"', seg[:seg.find(">")])
             cp = ctx.get("body_cp") or (re.search(r'charPrIDRef="(\d+)"', seg) or [None, "0"])[1]
-            seg = default_table_para(hedit, cp, ppm.group(1) if ppm else "0", ctx.get("tw"))
-            rel = _table_in(seg)
             bpt = ctx.get("body_pt") or 12
             fpt = spec.get("font_pt") or min(12.0, max(10.0, bpt - 2))
+            seg = default_table_para(hedit, cp, ppm.group(1) if ppm else "0", ctx.get("tw"), fpt)
+            rel = _table_in(seg)
             tw = ctx.get("tw")
         else:
             fpt, tw = spec.get("font_pt"), None
@@ -790,20 +819,24 @@ def _apply_entry(P, t, top, members, entry, hdr=None, hedit=None, ctx=None):
                                            ctx.get("body_pt", 0.0), tw, fpt) + seg[rel[1]:]
     if hedit is not None and not re.search(r"<hp:(%s)[ >]" % SHAPES, seg):
         # 블록 정렬·굵게·크기(그 줄만): {"align": "r", "bold": true, "pt": 12}
-        ppm = re.search(r'paraPrIDRef="(\d+)"', seg[:seg.find(">")])
         al = ALIGN_KEY.get(str(entry.get("align", "")).lower()[:1]) if entry.get("align") else None
-        if al and ppm:
-            seg = _set_pp(seg, hedit.variant(ppm.group(1), align=al))
-        if entry.get("bold") is not None or entry.get("pt"):
-            cps = re.findall(r'<hp:run charPrIDRef="(\d+)"><hp:t>', seg)
-            if cps:
-                base = cps[-1]
-                seg = _set_chars(seg, hedit.char_variant(base, pt=float(entry["pt"]) if entry.get("pt") else None,
-                                                         bold=entry.get("bold")))
-    if entry.get("keep") and hedit is not None:   # 이 블록을 다음 블록과 같은 쪽에(표 소개 줄 + 표)
-        ppm = re.search(r'paraPrIDRef="(\d+)"', seg[:seg.find(">")])
-        if ppm:
-            seg = _set_pp(seg, hedit.variant(ppm.group(1), keep=True))
+
+        def fix_line(px):
+            ppm = re.search(r'paraPrIDRef="(\d+)"', px[:px.find(">")])
+            if al and ppm:
+                px = _set_pp(px, hedit.variant(ppm.group(1), align=al))
+            if entry.get("bold") is not None or entry.get("pt"):
+                cps = re.findall(r'<hp:run charPrIDRef="(\d+)"><hp:t>', px)
+                if cps:
+                    px = _set_chars(px, hedit.char_variant(cps[-1], pt=float(entry["pt"]) if entry.get("pt") else None,
+                                                           bold=entry.get("bold")))
+            return px
+        seg = _each_line(seg, fix_line)
+    if entry.get("keep") and hedit is not None:   # 이 블록(여러 줄이면 모든 줄)을 다음 블록과 같은 쪽에(표 소개 줄 + 표)
+        def keep_line(px):
+            ppm = re.search(r'paraPrIDRef="(\d+)"', px[:px.find(">")])
+            return _set_pp(px, hedit.variant(ppm.group(1), keep=True)) if ppm else px
+        seg = _each_line(seg, keep_line)
     head_end = seg.find(">")
     head = seg[:head_end]
     want = "1" if entry.get("break") else "0"
@@ -919,3 +952,26 @@ def cmd_arrange(path, plan):
     _, _, paras2 = P.model(path)
     return {"ok": True, "blocks": len(out), "paragraphs": len(paras2), "notes": notes,
             "note": "뼈대를 새로 짰습니다. pid가 모두 바뀌었으니 paras로 다시 보고 set으로 글을 채우세요."}
+
+
+def cmd_keep(path, pids, on=True):
+    """문단(pid들)에 '다음 문단과 함께'를 켠다(그 문단만, 문단 모양을 복제해서)."""
+    P = _P()
+    infos, data, paras = P.model(path)
+    by = {p["pid"]: p for p in paras}
+    hed = HeaderEdit(data["Contents/header.xml"].decode("utf-8"))
+    done = []
+    for n in hx.sections(data):
+        t = data[n].decode("utf-8")
+        for p in sorted((by[k] for k in pids if k in by and by[k]["sec"] == n), key=lambda x: -x["start"]):
+            px = t[p["start"]:p["end"]]
+            ppm = re.search(r'paraPrIDRef="(\d+)"', px[:px.find(">")])
+            if ppm:
+                px = _set_pp(px, hed.variant(ppm.group(1), keep=on))
+                t = t[:p["start"]] + px + t[p["end"]:]
+                done.append(p["pid"])
+        data[n] = t.encode("utf-8")
+    data["Contents/header.xml"] = hed.result().encode("utf-8")
+    P.strip_lineseg(data)
+    hx.save(path, infos, data)
+    return {"ok": bool(done), "kept": done, "missing": [k for k in pids if k not in by]}
