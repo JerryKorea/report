@@ -618,7 +618,7 @@ def main():
     a = sys.argv[1:]
     if not a or a[0] in ("-h", "--help"):
         print(__doc__)
-        return 2
+        return 0
 
     def opt(name, default=None):
         return a[a.index(name) + 1] if name in a else default
@@ -655,7 +655,7 @@ def main():
         res = cmd_text(a[1])
     else:
         print(__doc__)
-        return 2
+        return 0
     if res is not None:
         print(json.dumps(res, ensure_ascii=False))
     return 0
