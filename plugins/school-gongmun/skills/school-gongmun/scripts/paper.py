@@ -738,11 +738,31 @@ def analyze(pages, paras, looks=None):
         intro = bool(para and nxt_para and nxt_para.get("table") and not nxt_para.get("box") and not para["table"]
                      and len(para["text"].strip()) <= 20 and not para["text"].strip().endswith(SENT_END)
                      and not re.search(r"[:：]\s*\S", para["text"]))
-        if para and not intro and not heading_like(para["text"], (looks or {}).get(last["pid"], ""), para.get("box"), body_pt):
-            continue
-        if (para and (not para["table"] or para.get("box")) and len(para["text"].strip()) <= 40 and last["y"] + last["h"] > 0.72
+        is_head = not para or intro or heading_like(para["text"], (looks or {}).get(last["pid"], ""), para.get("box"), body_pt)
+        if is_head and (para and (not para["table"] or para.get("box")) and len(para["text"].strip()) <= 40 and last["y"] + last["h"] > 0.72
                 and sum(1 for l in ls if l["pid"] == last["pid"]) == 1 and nxt and nxt["pid"] != last["pid"]):
             orphans.append({"pid": last["pid"], "page": n, "text": para["text"].strip()[:30]})
+            continue
+        # 장 제목 + 짧은 설명 몇 줄만 쪽 끝에 남고 그 장의 표는 다음 쪽 첫머리로 넘어간 경우: 제목부터 다음 쪽으로
+        if nxt_para and nxt_para.get("table") and not nxt_para.get("box"):
+            tail_pids = []
+            for l in reversed(ls):
+                if l["pid"] not in tail_pids:
+                    tail_pids.append(l["pid"])
+                if len(tail_pids) > 4:
+                    break
+            tail_pids = tail_pids[:4]
+            for k, pid_ in enumerate(tail_pids[1:], 1):   # 마지막 줄이 아닌, 그 위 1~3문단 중 제목
+                hp = text.get(pid_)
+                if not hp or (hp["table"] and not hp.get("box")):
+                    break
+                if heading_like(hp["text"], (looks or {}).get(pid_, ""), hp.get("box"), body_pt):
+                    first_line = next(l for l in ls if l["pid"] == pid_)
+                    between = [text.get(q) for q in tail_pids[:k]]
+                    if first_line["y"] > 0.55 and all(b and not b["table"] for b in between) \
+                            and sum(1 for l in ls if l["pid"] in tail_pids[:k]) <= 4:
+                        orphans.append({"pid": pid_, "page": n, "text": hp["text"].strip()[:30], "kind": "section_before_table"})
+                    break
     return splits, orphans
 
 
@@ -1038,7 +1058,7 @@ def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
             changed_ = False
             for o in orphans:
                 pp = _para_pr(orig, o["pid"])
-                if pp and o["text"] not in tried:   # 1차: 제목(+뒤 빈 간격 줄)에 '다음 문단과 함께'
+                if pp and o["text"] not in tried and o.get("kind") != "section_before_table":   # 1차: 제목(+뒤 빈 간격 줄)에 '다음 문단과 함께'
                     tried.add(o["text"])
                     new_ = ({pp} | _spacer_pps_after(orig, o["pid"])) - keep_next
                     if new_:

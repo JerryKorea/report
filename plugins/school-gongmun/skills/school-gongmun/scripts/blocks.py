@@ -512,9 +512,21 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
         same = [c for c in cands if c["align"] == st["align"]]
         return (same or cands or [frame])[0]
 
+    NUM = re.compile(r"^[-+]?[\d,]+(\.\d+)?\s*(원|명|개|회|권|부|시간|%)?$")
+
+    def guess_align(ci):
+        """정렬을 주지 않은 열: 본문이 모두 금액(쉼표 있는 수)이면 오른쪽, 짧은 수·짧은 낱말이면 가운데."""
+        vals = [str(r[ci]).strip() for r in rows[header:] if str(r[ci]).strip()]
+        vals = [v for v in vals if v.replace(" ", "") not in ("합계", "계", "소계", "총계", "총액")]
+        if not vals:
+            return None
+        if all(NUM.match(v) for v in vals):
+            return "RIGHT" if any("," in v or len(re.sub(r"\D", "", v)) >= 5 for v in vals) else "CENTER"
+        return None
+
     def want_align(ci):
         if not align or ci >= len(align) or not align[ci]:
-            return None
+            return guess_align(ci)
         return ALIGN_KEY.get(str(align[ci]).lower()[:1])
 
     new_rows, heights = [], []
@@ -533,10 +545,10 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
                 wb = _cell_style(csrc["xml"], bold_ids, align_of)["bold"]
             else:
                 wb = False
-            wa = want_align(ci)
+            wa = "CENTER" if ri < header else want_align(ci)   # 머리 행은 늘 가운데
             if str(text).strip().replace(" ", "") in ("합계", "계", "소계", "총계", "총액"):
                 wa = "CENTER"
-            if wa and hedit is not None and ri >= header:   # 정렬 지정: 같은 문단 모양을 복제해 정렬만 바꾼다
+            if wa and hedit is not None:   # 정렬 지정: 같은 문단 모양을 복제해 정렬만 바꾼다
                 ppm = re.search(r'paraPrIDRef="(\d+)"', first)
                 if ppm and hedit.align_of(ppm.group(1)) != wa:
                     first = _set_pp(first, hedit.variant(ppm.group(1), align=wa))
