@@ -210,6 +210,13 @@ def main():
         if os.path.exists(dst):
             return out({"ok": False, "reason": "작업본.hwpx가 이미 있습니다(덮어쓰지 않음)", "path": dst}, 1)
         shutil.copyfile(os.path.join(d, "바탕.hwpx"), dst)
+        try:   # 양식의 글을 기록해 둔다(확정 전 verify가 옛 글이 남았는지 비교)
+            sys.path.insert(0, HERE)
+            import paper
+            import checks
+            checks.save_base_texts(dst, [p_["text"] for p_ in paper.model(dst)[2]])
+        except Exception:
+            pass
         try:   # 양식 문서 정보의 작성자·옛 제목·미리보기 글은 새 문서에 남기지 않는다
             sys.path.insert(0, HERE)
             import hwpx_edit as hx

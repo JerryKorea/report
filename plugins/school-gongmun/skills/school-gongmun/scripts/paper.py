@@ -40,6 +40,11 @@ Claude는 작업본의 문단을 아래 명령으로 고치고, `serve`로 검�
         그 문단부터 새 쪽에서 시작(쪽 나눔). fit이 알려 준 '쪽 끝에 홀로 남은 제목'을 다음 쪽으로 넘길 때.
     python paper.py delete-row <작업본.hwpx> <칸 안 문단 pid>
         그 칸이 든 표 행을 지운다.
+    python paper.py verify <작업본.hwpx> [--base 바탕.hwpx]
+        확정 전 자동 검사: 고정 사항 값이 다 들어갔는지, 양식(바탕 문서)의 옛 날짜·전화·주소·금액·기관명·문장이
+        그대로 남았는지, 공문 표기(날짜 띄어쓰기·시간·금액 쉼표·금액 한글 병기·「끝.」)·요일.
+        --base를 주지 않으면 forms.py copy가 기록해 둔 양식 글(.기록/양식글.json)과 비교한다.
+        결과: {"ok", "missing_fixed", "leftover_values", "leftover_lines", "format", "weekday", "note"}
     python paper.py fit <작업본.hwpx> [--pages N] [--shrink] [--report]
         자동 줄 다듬기(한글 필요). 여러 번 돌려도 이전 fit이 바꾼 것을 되돌린 뒤 다시 맞춘다(겹쳐 줄지 않음).
           1) 줄 나눔을 어절 단위로(낱말이 줄 끝에서 잘리지 않게)
@@ -1182,6 +1187,8 @@ def check(paras, fixed):
                     pass
         if re.search(r"\d \~|\~ \d", tx):
             warnings.append(f"물결표(~) 앞뒤 띄어쓰기: 「{tx.strip()[:24]}」")
+    import checks
+    warnings += checks.lint(paras)
     warnings = list(dict.fromkeys(warnings))
     ns = NORM.sub("", alltext)
     for k, v in (fixed or {}).items():
@@ -1193,6 +1200,39 @@ def check(paras, fixed):
         if miss:
             warnings.append(f"고정 사항 「{k}: {', '.join(miss)}」이(가) 문서에 없습니다")
     return warnings, unfilled
+
+
+def cmd_verify(path, base=None):
+    """확정 전 자동 검사(고정 사항·양식 흔적·표기·요일)."""
+    import checks
+    _, _, paras = model(path)
+    fx = os.path.join(os.path.dirname(os.path.abspath(path)), "고정.json")
+    fixed = json.load(open(fx, encoding="utf-8-sig")) if os.path.exists(fx) else {}
+    warnings, unfilled = check(paras, fixed)
+    missing = [w for w in warnings if w.startswith("고정 사항")]
+    fmt = checks.lint(paras)
+    weekday = [w for w in warnings if "요일" in w or "주말" in w or "없는 날짜" in w]
+    if base:
+        _, _, bparas = model(base)
+        btexts = [p["text"] for p in bparas]
+    else:
+        btexts = checks.load_base_texts(path)
+    left = checks.leftovers(btexts, paras, fixed) if btexts else None
+    ok = not missing and not (left and (left["ident"] or left["lines"])) and not fmt and not weekday
+    note = []
+    if btexts is None:
+        note.append("양식 글 기록이 없어 옛 글 검사는 못 했습니다(--base 바탕.hwpx로 다시 돌리세요).")
+    if left and left["ident"]:
+        note.append("leftover_values: 양식에 있던 값이 그대로 있습니다. 이번 문서의 값이 맞는지 하나씩 확인하고, 아니면 고치거나 ○○로 비우세요.")
+    if left and left["lines"]:
+        note.append("leftover_lines: 양식 문장이 글자 하나 다르지 않고 남았습니다. 이번 문서에 맞는 글인지 확인하세요.")
+    if fmt:
+        note.append("format: 공문 표기를 제안대로 고치세요(바탕 문서에 원래 있던 오류면 고치고 보고에 적기).")
+    if unfilled:
+        note.append(f"○○ 빈칸 {unfilled}곳이 남았습니다(사용자가 채울 칸이면 보고에 적기).")
+    return {"ok": ok, "missing_fixed": missing, "leftover_values": (left or {}).get("ident", []),
+            "leftover_lines": (left or {}).get("lines", [])[:30], "format": fmt, "weekday": weekday,
+            "unfilled": unfilled, "note": " ".join(note)}
 
 
 def _lock_items(raw):
@@ -1485,6 +1525,8 @@ def main():
             with open(out_p, "w", encoding="utf-8") as f:
                 json.dump(res, f, ensure_ascii=False, indent=0)
             res = {"ok": True, "out": os.path.abspath(out_p), "count": len(res)}
+    elif cmd == "verify":
+        res = cmd_verify(path, a[a.index("--base") + 1] if "--base" in a else None)
     elif cmd == "keep":
         import blocks
         res = blocks.cmd_keep(path, [x for x in a[2:] if re.fullmatch(r"p\d+", x)], "--off" not in a)
