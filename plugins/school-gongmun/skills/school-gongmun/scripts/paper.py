@@ -159,17 +159,52 @@ def _distribute(old_parts, new):
     old = "".join(old_parts)
     if not old:
         return [new] + [""] * (len(old_parts) - 1)
+    lead_ws = len(old) - len(old.lstrip())
+    if lead_ws and new and not new[0].isspace():   # 새 글이 공백 없이 시작하면 원래 들여쓰기 공백은 둔다
+        new = old[:lead_ws] + new
     owner = [i for i, s in enumerate(old_parts) for _ in s]
     out = [""] * len(old_parts)
-    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+    mo, mn = LABEL.match(old), LABEL.match(new)
+    if mo and mn and mo.end() < len(old):   # 앞머리 꼬리표 「(기간)」와 나머지를 따로 맞춘다
+        _assign(old[:mo.end()], owner[:mo.end()], new[:mn.end()], out)
+        _assign(old[mo.end():], owner[mo.end():], new[mn.end():], out)
+    else:
+        _assign(old, owner, new, out)
+    return out
+
+
+LABEL = re.compile(r"^[\s\-–◦❍○●•·▪ㅇo□■※]*[\(<\[][^()<>\[\]]{1,14}[\)>\]]")
+
+
+def _assign(old, owner, new, out):
+    """old(글자마다 조각 번호 owner)를 new로 바꿀 때 new 글자를 조각에 나눠 담는다.
+    거의 다른 글(비슷한 정도 0.4 미만)이면 글자가 가장 많은 조각 하나에 몰아 넣고,
+    두 글자 이하의 우연한 일치에는 옛 모양을 남기지 않는다."""
+    if not new:
+        return
+    if len(set(owner)) == 1:
+        out[owner[0]] += new
+        return
+    sm = difflib.SequenceMatcher(None, old, new, autojunk=False)
+    if sm.ratio() < 0.4:
+        # 문단의 바탕 모양 = 마지막 글자(공백 아닌)의 조각. 굵은 강조 조각이 커도 새 글 전체로 번지지 않게
+        k = max((i for i, ch in enumerate(old) if not ch.isspace()), default=len(old) - 1)
+        out[owner[k]] += new
+        return
+    ops = []
+    for tag, i1, i2, j1, j2 in sm.get_opcodes():
+        if ops and ops[-1][0] != "equal" and (tag != "equal" or (i2 - i1 <= 2 and i1 > 0)):
+            ops[-1] = ("replace", ops[-1][1], i2, ops[-1][3], j2)
+            continue
+        ops.append((tag, i1, i2, j1, j2))
+    for tag, i1, i2, j1, j2 in ops:
         if tag == "equal":
             for k in range(i2 - i1):
                 out[owner[i1 + k]] += new[j1 + k]
-        elif tag == "replace":
+        elif i1 < i2:
             out[owner[i1]] += new[j1:j2]
-        elif tag == "insert":
+        else:
             out[owner[i1 - 1] if i1 > 0 else owner[0]] += new[j1:j2]
-    return out
 
 
 def _set_in_section(t, p, new):
@@ -237,10 +272,17 @@ def cmd_clone(path, pid, text, before=False):
     return {"ok": True, "note": "뒤쪽 pid가 하나씩 밀렸습니다. 다시 paras로 확인하세요."}
 
 
-def cmd_delete(path, pids):
+def cmd_delete(path, pids, force=False):
     infos, data, paras = model(path)
     by = {p["pid"]: p for p in paras}
-    done, emptied = [], []
+    done, emptied, refused = [], [], []
+    if not force:
+        for k in list(pids):
+            if k in by:
+                seg = data[by[k]["sec"]].decode("utf-8")[by[k]["start"]:by[k]["end"]]
+                if re.search(r"<hp:(tbl|rect|pic|container|ellipse|ole)[ >]", seg):
+                    refused.append(k)
+        pids = [k for k in pids if k not in refused]
     for n in hx.sections(data):
         t = data[n].decode("utf-8")
         for p in sorted((by[k] for k in pids if k in by and by[k]["sec"] == n), key=lambda p: -p["start"]):
@@ -257,7 +299,12 @@ def cmd_delete(path, pids):
         data[n] = t.encode("utf-8")
     strip_lineseg(data)
     hx.save(path, infos, data)
-    return {"ok": True, "deleted": done, "emptied": emptied}
+    res = {"ok": not refused, "deleted": done, "emptied": emptied}
+    if refused:
+        res["refused"] = refused
+        res["reason"] = ("표·상자·그림을 품은 문단이라 지우지 않았습니다. 정말 지우려면 --force를 붙이세요"
+                         "(outline에서 그 블록이 무엇인지 먼저 확인).")
+    return res
 
 
 def _row_ctx(path, pid):
@@ -324,6 +371,27 @@ def cmd_delete_row(path, pid):
 
 
 ALIGN = {"LEFT": "왼쪽", "RIGHT": "오른쪽", "CENTER": "가운데", "JUSTIFY": "양쪽", "DISTRIBUTE": "배분", "DISTRIBUTE_SPACE": "나눔"}
+
+
+def cell_positions(data, paras):
+    """표 칸 문단의 위치: {pid: "표3 2행 1열"} (표 번호는 문서 순서, 행·열은 1부터)."""
+    out, tbl_no = {}, {}
+    for p in paras:
+        if not p["table"]:
+            continue
+        t = data[p["sec"]].decode("utf-8")
+        tb = hx.element_span(t, p["start"] + 3, "tbl")
+        tc = hx.element_span(t, p["start"] + 3, "tc")
+        if not tb or not tc:
+            continue
+        key = (p["sec"], tb[0])
+        tbl_no.setdefault(key, len(tbl_no) + 1)
+        tail = t[tc[0]:tc[1]]
+        tail = tail[tail.rfind("</hp:subList>"):]
+        m = re.search(r'colAddr="(\d+)" rowAddr="(\d+)"', tail)
+        if m:
+            out[p["pid"]] = f"표{tbl_no[key]} {int(m.group(2)) + 1}행 {int(m.group(1)) + 1}열"
+    return out
 
 
 def para_looks(data, paras):
@@ -490,6 +558,10 @@ def render_hangul(path):
                 pass
             if not hwp.Open(os.path.abspath(path), "HWPX", "forceopen:true"):
                 raise RuntimeError("한글이 작업본을 열지 못함")
+            try:
+                real_pages = int(hwp.PageCount)
+            except Exception:
+                real_pages = 0
             hwp.SaveAs(pdf, "PDF", "")
             hwp.Clear(1)
         finally:
@@ -501,17 +573,32 @@ def render_hangul(path):
         pythoncom.CoUninitialize()
     doc = fitz.open(pdf)
     pages = []
+    # 모아찍기: 한글 쪽수가 PDF 장 수보다 많으면 한 장을 가로로 나눠 쪽마다 따로 본다
+    nup = 1
+    if real_pages and len(doc) and real_pages > len(doc):
+        nup = max(1, min(4, round(real_pages / len(doc))))
     for pg in doc:
-        w, h = pg.rect.width, pg.rect.height
-        png = pg.get_pixmap(dpi=144).tobytes("png")
-        lines = []
+        W, H = pg.rect.width, pg.rect.height
+        raw = []
         for b in pg.get_text("dict")["blocks"]:
             for l in b.get("lines", []):
                 tx = "".join(s["text"] for s in l["spans"])
                 if tx.strip():
-                    x0, y0, x1, y1 = l["bbox"]
-                    lines.append({"x": x0 / w, "y": y0 / h, "w": (x1 - x0) / w, "h": (y1 - y0) / h, "text": tx})
-        pages.append({"ratio": h / w, "img": "data:image/png;base64," + base64.b64encode(png).decode(), "lines": lines})
+                    raw.append((l["bbox"], tx))
+        for k in range(nup):
+            x_lo, x_hi = W * k / nup, W * (k + 1) / nup
+            if len(pages) >= (real_pages or 10 ** 6):
+                break
+            clip = fitz.Rect(x_lo, 0, x_hi, H)
+            w, h = x_hi - x_lo, H
+            png = pg.get_pixmap(dpi=144, clip=clip).tobytes("png")
+            lines = []
+            for (x0, y0, x1, y1), tx in raw:
+                cx = (x0 + x1) / 2
+                if x_lo <= cx < x_hi:
+                    lines.append({"x": (x0 - x_lo) / w, "y": y0 / h, "w": (x1 - x0) / w, "h": (y1 - y0) / h, "text": tx})
+            lines.sort(key=lambda l: (round(l["y"], 3), l["x"]))
+            pages.append({"ratio": h / w, "img": "data:image/png;base64," + base64.b64encode(png).decode(), "lines": lines})
     doc.close()
     shutil.rmtree(tmpdir, ignore_errors=True)
     return pages
@@ -527,6 +614,33 @@ def attach_pids(pages, paras):
             if l["pid"]:
                 line_page.setdefault(l["pid"], n)
     return line_page
+
+
+SENT_END = ("함", "음", "임", "됨", "다", ".")
+
+
+def heading_like(text, look="", box=False):
+    """쪽 끝에 홀로 남으면 안 되는 제목 줄인가.
+    □·■·①·1.·가.·Ⅰ로 시작하는 짧은 줄, 제목 상자, 꼬리표만 있는 글머리 줄(「ㅇ (연수 일정)」)은 제목.
+    내용이 붙은 글머리 줄(「ㅇ (예산 과목) 교원 연수비」, 「◦ 희망 교사 …」)과 문장(…함.)은 제목이 아니다."""
+    t = text.strip()
+    if not t or len(t) > 40:
+        return False
+    if box:
+        return True
+    if re.match(r"[□■❏▣◆◇▶▷►]", t):
+        return True
+    if re.match(r"([①-⑳]|\d{1,2}\.\s|\d{1,2}\)|[가-하]\.\s|[ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ])", t):
+        return len(t) <= 25 and not t.endswith(SENT_END)
+    m = re.match(r"[◦❍○●•·▪\-–※ㅇoO>]\s*", t)
+    if m:
+        rest = t[m.end():].strip()
+        if t.startswith("※"):
+            return False
+        if re.fullmatch(r"[\(<\[]?[^()<>\[\]]{1,14}[\)>\]]", rest):
+            return True                      # 꼬리표만: (연수 일정), <운영 방법>
+        return "굵게" in look and len(rest) <= 15 and not rest.endswith(SENT_END)
+    return not t.endswith(SENT_END)
 
 
 def analyze(pages, paras, looks=None):
@@ -551,11 +665,11 @@ def analyze(pages, paras, looks=None):
         nxt_para = text.get(nxt["pid"]) if nxt else None
         if nxt_para and nxt_para.get("pb"):
             continue
-        if n == 1 and len(pages) > 2:
-            continue   # 표지(1쪽) 끝 줄(부서명 등)은 제목으로 보지 않는다
-        if para and re.match(r"\s*[◦❍○●•·▪■□\-–※①-⑳]", para["text"]):
-            continue   # 글머리로 시작하는 줄은 목록 항목이지 제목이 아니다
-        if (para and (not para["table"] or para.get("box")) and len(para["text"].strip()) <= 40 and last["y"] + last["h"] > 0.78
+        if n == 1 and len(ls) <= 8:
+            continue   # 줄이 적은 1쪽(표지)의 끝 줄(부서명 등)은 제목으로 보지 않는다
+        if para and not heading_like(para["text"], (looks or {}).get(last["pid"], ""), para.get("box")):
+            continue
+        if (para and (not para["table"] or para.get("box")) and len(para["text"].strip()) <= 40 and last["y"] + last["h"] > 0.72
                 and sum(1 for l in ls if l["pid"] == last["pid"]) == 1 and nxt and nxt["pid"] != last["pid"]):
             orphans.append({"pid": last["pid"], "page": n, "text": para["text"].strip()[:30]})
     return splits, orphans
@@ -755,6 +869,27 @@ def _para_pr(path, pid):
     return pp
 
 
+def _spacer_pps_after(path, pid):
+    """제목 바로 뒤 빈 간격 줄(최대 2개)의 문단 모양 — 제목과 함께 '다음 문단과 함께'를 켜야 표·본문까지 이어 붙는다.
+    그 모양을 쓰는 문단이 모두 짧은(빈) 줄일 때만."""
+    _, _, paras = model(path)
+    by = {x["pid"]: x for x in paras}
+    if pid not in by:
+        return set()
+    o = by[by[pid]["outer"]]
+    tops = [x for x in paras if x["outer"] == x["pid"] and x["sec"] == o["sec"]]
+    i = next((k for k, x in enumerate(tops) if x["pid"] == o["pid"]), None)
+    out = set()
+    if i is None:
+        return out
+    for x in tops[i + 1:i + 3]:
+        if NORM.sub("", x["text"]) or x["table"] or not x["pp"]:
+            break
+        if all(len(y["text"].strip()) <= 40 for y in paras if y["pp"] == x["pp"]):
+            out.add(x["pp"])
+    return out
+
+
 def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
     """어절 줄나눔 → 짧은 끝줄 자간 당기기(최대 -10%) → 홀로 남은 제목 붙이기
     → (쪽수가 넘치면) 줄간격·문단 간격 비율 → (--shrink면) 글자 크기 비율(본문 11.5pt까지)."""
@@ -767,6 +902,7 @@ def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
         info, pages, splits, orphans = _measure(path, paras)
         short = [{"pid": k, "text": text[k].strip()[:30]} for k, v in info.items() if v["lines"] >= 2 and v["tail"] <= SHORT_TAIL]
         return {"ok": True, "report_only": True, "pages": pages, "target_pages": target_pages,
+                "underfill": bool(target_pages and pages < target_pages),
                 "word_splits": splits, "orphan_headings": orphans, "short_tails": short}
     base = _restore_base(path)
     orig = path + ".fit-orig"
@@ -803,16 +939,21 @@ def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
         if gave_up:
             info, pages, splits, orphans = apply()
         # 쪽 끝에 홀로 남은 제목: 제목 전용 문단 모양이면 '다음 문단과 함께', 아니면 그 제목부터 새 쪽(쪽 나눔)
-        for _ in range(3):
+        tried = set()
+        for _ in range(4):
             if not orphans:
                 break
             changed_ = False
             for o in orphans:
                 pp = _para_pr(orig, o["pid"])
-                if pp and pp not in keep_next:
-                    keep_next.add(pp)
-                    changed_ = True
-                elif not pp and not any(b["text"] == o["text"] for b in breaks + skipped):
+                if pp and o["text"] not in tried:   # 1차: 제목(+뒤 빈 간격 줄)에 '다음 문단과 함께'
+                    tried.add(o["text"])
+                    new_ = ({pp} | _spacer_pps_after(orig, o["pid"])) - keep_next
+                    if new_:
+                        keep_next |= new_
+                        changed_ = True
+                        continue
+                if not any(b["text"] == o["text"] for b in breaks + skipped):   # 2차: 그래도 남으면 쪽 나눔
                     keep = orig + ".before-break"
                     shutil.copyfile(orig, keep)
                     done_ = set_page_break(orig, o["pid"])
@@ -835,6 +976,23 @@ def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
                 info, pages, splits, orphans = apply()
                 if pages <= target_pages:
                     break
+        # 쪽수가 모자라면: 줄간격·문단 간격을 같은 비율로 늘려(최대 15%) 목표 쪽수에 닿는지 본다.
+        # 닿지 않으면 원래대로 두고 보고만 한다(빈 쪽 나눔으로 채우지 않는다).
+        under = None
+        if target_pages and pages < target_pages:
+            reached = False
+            for s_ in (1.05, 1.1, 1.15):
+                scale = s_
+                info, pages, splits, orphans = apply()
+                if pages >= target_pages:
+                    reached = pages == target_pages
+                    break
+            if not reached:
+                scale = 1.0
+                info, pages, splits, orphans = apply()
+                under = {"pages": pages, "target_pages": target_pages,
+                         "note": ("내용이 목표 쪽수보다 적습니다. 빈 줄·쪽 나눔으로 채우지 말고, 날짜·금액·이름 없는 "
+                                  "보강 항목(유의 사항, 홍보 방법, 평가·환류 등)을 사용자에게 「제안」으로 묻거나 그대로 보고하세요.")}
         # 쪽수 맞추기 2: 글자 크기를 같은 비율로(사용자가 허락했을 때만, 본문 11.5pt까지)
         if shrink and target_pages and pages > target_pages:
             body = _body_height(open_header(orig), load_data(orig)) or 1400
@@ -857,6 +1015,7 @@ def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
             "suggest_shorten": [{"pid": k, "text": text[k].strip()[:40]} for k in gave_up],
             "line_scale": scale, "font_scale": fscale, "word_break": "어절",
             "word_splits": splits, "orphan_headings": orphans, "kept_with_next": sorted(keep_next), "page_breaks": breaks,
+            "underfill": under,
             "note": ("쪽수를 맞추지 못했습니다. 내용을 줄이거나(사용자 허락) --shrink로 글자 크기를 같은 비율로 줄이세요."
                      if over else "")}
 
@@ -1173,8 +1332,33 @@ def main():
     if cmd == "paras":
         _, data, paras = model(path)
         looks = para_looks(data, paras)
-        res = [{"pid": p["pid"], "text": p["text"], "table": p["table"], "look": looks.get(p["pid"], "")} for p in paras
-               if "--all" in a or NORM.sub("", p["text"])]
+        where = cell_positions(data, paras)
+        res = []
+        for p in paras:
+            if "--all" in a or NORM.sub("", p["text"]):
+                e = {"pid": p["pid"], "text": p["text"], "table": p["table"], "look": looks.get(p["pid"], "")}
+                if p["pid"] in where:
+                    e["cell"] = where[p["pid"]]
+                if p["outer"] != p["pid"]:
+                    e["block"] = p["outer"]
+                res.append(e)
+        if "--out" in a:   # 파이프 대신 파일로(UTF-8)
+            out_p = a[a.index("--out") + 1]
+            with open(out_p, "w", encoding="utf-8") as f:
+                json.dump(res, f, ensure_ascii=False, indent=0)
+            res = {"ok": True, "out": os.path.abspath(out_p), "count": len(res)}
+    elif cmd in ("outline", "arrange", "table", "delete-section"):
+        import blocks
+        if cmd == "outline":
+            res = blocks.outline(path)
+        elif cmd == "delete-section":
+            res = blocks.cmd_delete_section(path, int(a[2]))
+        else:
+            arg = a[3] if cmd == "table" else a[2]
+            if arg.startswith("@") or (os.path.exists(arg) and arg.lower().endswith(".json")):
+                arg = open(arg.lstrip("@"), encoding="utf-8-sig").read()
+            spec = json.loads(arg)
+            res = blocks.cmd_table(path, a[2], spec) if cmd == "table" else blocks.cmd_arrange(path, spec)
     elif cmd == "set":
         arg = a[2]
         if arg.startswith("@") or (os.path.exists(arg) and arg.lower().endswith(".json")):
@@ -1184,7 +1368,7 @@ def main():
     elif cmd == "clone":
         res = cmd_clone(path, a[2], a[3], "--before" in a)
     elif cmd == "delete":
-        res = cmd_delete(path, [x for x in a[2:] if x.startswith("p")])
+        res = cmd_delete(path, [x for x in a[2:] if re.fullmatch(r"p\d+", x)], "--force" in a)
     elif cmd == "break":
         o = set_page_break(path, a[2])
         res = {"ok": bool(o), "pid": a[2], "applied_to": o,
