@@ -17,6 +17,9 @@ Claude는 작업본의 문단을 아래 명령으로 고치고, `serve`로 검�
         {"blocks": ["p3", {"from": "p8", "text": "…", "texts": {"p9": "…"}, "table": {"rows": [[…]]}, "keep": true, "break": true}],
          "drop_other_sections": true, "header_texts": {"p34": "머리말 글"}}
         keep: 다음 내용과 같은 쪽에. 머리말·꼬리말은 블록을 빼도 남고, 쓰지 않는 양식 그림은 지운다.
+        블록마다 "align": "c|l|r|j", "bold": true/false, "pt": 12 (그 줄만). 글에 
+을 넣으면 같은 모양 문단 여러 줄.
+        표가 없는 블록에 "table"을 주면 기본 표 디자인을 이 문서 본문 글꼴로 만들어 넣는다(양식에 표가 없을 때).
     python paper.py table <작업본.hwpx> <표 안 pid> @표.json
         표를 양식 칸 모양으로 다시 만든다: {"rows": [["머리", …], […]], "widths": [1, 2], "align": ["c", "r"], "header": 1, "row_height": 2300}
         align은 본문 열 정렬(c·l·j·r, 양식에 없는 정렬도 됨). 행 높이는 생략하면 한 줄 높이로 촘촘하게.
@@ -601,8 +604,9 @@ def render_hangul(path):
                 tx = "".join(s["text"] for s in l["spans"])
                 if tx.strip():
                     raw.append((l["bbox"], tx))
-        for k in range(nup):
-            x_lo, x_hi = W * k / nup, W * (k + 1) / nup
+        n_here = nup if W > H else 1
+        for k in range(n_here):
+            x_lo, x_hi = W * k / n_here, W * (k + 1) / n_here
             if len(pages) >= (real_pages or 10 ** 6):
                 break
             clip = fitz.Rect(x_lo, 0, x_hi, H)
@@ -798,6 +802,11 @@ def _apply_layout(src, dst, deltas, line_scale=1.0, font_scale=1.0, keep_next=()
     infos, data, paras = model(src)
     h = data["Contents/header.xml"].decode("utf-8")
     body_pp = {p["pp"] for p in paras if not p["table"] and p["pp"]}
+    for p in paras:   # 표 칸: 양쪽·배분 정렬이 아니면 어절 줄나눔이어도 띄어쓰기가 벌어지지 않는다
+        if p["table"] and p["pp"] and p["pp"] not in body_pp:
+            m = re.search(r'<hh:paraPr id="%s"[ >].*?<hh:align horizontal="(\w+)"' % p["pp"], h, re.S)
+            if m and m.group(1) not in ("JUSTIFY", "DISTRIBUTE", "DISTRIBUTE_SPACE"):
+                body_pp.add(p["pp"])
     for pp in body_pp:   # 표 칸에서만 쓰는 모양은 그대로(좁은 칸에서 어절 줄나눔은 띄어쓰기를 크게 벌린다)
         h = re.sub(r'(<hh:paraPr id="%s"[ >].*?breakNonLatinWord=")KEEP_WORD"' % pp, r'\g<1>BREAK_WORD"', h, count=1, flags=re.S)
     if line_scale != 1.0:
@@ -866,7 +875,12 @@ def _measure(path, paras):
             for pid, ws in per.items()}
     _, data, _ = model(path)
     splits, orphans = analyze(pages, paras, para_looks(data, paras))
+    global LAST_FILL
+    LAST_FILL = [round(max([l["y"] + l["h"] for l in pg["lines"] if l["y"] < 0.93] or [0]), 2) for pg in pages]
     return info, len(pages), splits, orphans
+
+
+LAST_FILL = []
 
 
 def set_page_break(path, pid):
@@ -935,7 +949,7 @@ def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
     if report_only:
         info, pages, splits, orphans = _measure(path, paras)
         short = [{"pid": k, "text": text[k].strip()[:30]} for k, v in info.items() if v["lines"] >= 2 and v["tail"] <= SHORT_TAIL]
-        return {"ok": True, "report_only": True, "pages": pages, "target_pages": target_pages,
+        return {"ok": True, "report_only": True, "pages": pages, "target_pages": target_pages, "page_fill": list(LAST_FILL),
                 "underfill": bool(target_pages and pages < target_pages),
                 "word_splits": splits, "orphan_headings": orphans, "short_tails": short}
     base = _restore_base(path)
@@ -1047,12 +1061,17 @@ def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
         os.remove(orig)
     over = bool(target_pages and pages > target_pages)
     splits = [x for x in splits if not x.get("table")]
+    fill = list(LAST_FILL)
+    sparse = [i + 1 for i, f in enumerate(fill[:-1]) if f < 0.65]
     return {"ok": True, "pages": pages, "target_pages": target_pages,
             "tightened": [{"pid": k, "pct": v, "text": text[k].strip()[:30]} for k, v in deltas.items()],
             "suggest_shorten": [{"pid": k, "text": text[k].strip()[:40]} for k in gave_up],
             "line_scale": scale, "font_scale": fscale, "word_break": "어절",
             "word_splits": splits, "orphan_headings": orphans, "kept_with_next": sorted(keep_next), "page_breaks": breaks,
             "underfill": under,
+            "page_fill": fill,
+            "sparse_pages": [{"page": n, "note": "이 쪽 아래가 35% 넘게 비었습니다(keep·쪽 나눔으로 다음 내용이 통째로 넘어감). keep 묶음을 줄이거나 표 행 높이를 낮추세요."} for n in sparse],
+            "last_page_fill": fill[-1] if fill else None,
             "note": ("쪽수를 맞추지 못했습니다. 내용을 줄이거나(사용자 허락) --shrink로 글자 크기를 같은 비율로 줄이세요."
                      if over else "")}
 
@@ -1361,8 +1380,19 @@ def main():
         if hasattr(st_, "reconfigure"):
             st_.reconfigure(encoding="utf-8")
     a = sys.argv[1:]
-    if not a or a[0] in ("-h", "--help") or "--help" in a or "-h" in a:
+    if not a or a[0] in ("-h", "--help"):
         print(__doc__)
+        return 0
+    if "--help" in a or "-h" in a:   # paper.py arrange --help → 그 명령 설명만
+        lines, out, on = __doc__.splitlines(), [], False
+        for ln in lines:
+            if ln.startswith("    python paper.py "):
+                on = ln.split()[2] == a[0]
+            elif ln and not ln.startswith(" "):
+                on = False
+            if on:
+                out.append(ln)
+        print("\n".join(out) or __doc__)
         return 0
     cmd, path = a[0], (a[1] if len(a) > 1 else "")
     if not os.path.exists(path):

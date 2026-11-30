@@ -34,7 +34,8 @@ def main():
         pdf = os.path.abspath(args[args.index("--pdf") + 1])
     if pdf is None:  # 확인용 PDF는 작업 폴더에 남기지 않는다(확정 결과는 한글 파일 하나)
         import tempfile
-        pdf = os.path.join(tempfile.gettempdir(), "school-gongmun-check", os.path.splitext(os.path.basename(src))[0] + ".pdf")
+        # 실행마다 다른 임시 폴더(여러 창에서 동시에 돌려도 서로의 PDF를 덮어쓰지 않게)
+        pdf = os.path.join(tempfile.mkdtemp(prefix="school-gongmun-check-"), os.path.splitext(os.path.basename(src))[0] + ".pdf")
         os.makedirs(os.path.dirname(pdf), exist_ok=True)
     images_dir = os.path.abspath(args[args.index("--images") + 1]) if "--images" in args else None
     to_hwpx = os.path.abspath(args[args.index("--to-hwpx") + 1]) if "--to-hwpx" in args else None
