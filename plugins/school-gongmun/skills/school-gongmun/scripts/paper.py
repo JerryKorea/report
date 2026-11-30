@@ -8,14 +8,26 @@ Claude는 작업본의 문단을 아래 명령으로 고치고, `serve`로 검�
     python paper.py paras <작업본.hwpx> [--all]
         문단 목록: [{"pid": "p12", "text": "…", "table": true}, …]  (--all이면 빈 문단도)
         pid는 문서 순서 번호라서 문단을 더하거나 지우면 뒤쪽 번호가 바뀐다. 구조를 바꾼 뒤에는 다시 목록을 본다.
+    python paper.py paras <작업본.hwpx> --out 목록.json
+        같은 목록을 UTF-8 파일로(파이프 인코딩 문제 없음). 표 칸 문단에는 "cell": "표2 3행 1열", "block": 바깥 블록 pid.
+    python paper.py outline <작업본.hwpx>
+        양식을 블록(바깥 문단) 목록으로: 상자·표 R행×C열·글·빈 줄, 상자·표 안 문단(inner). 뼈대 짜기 전에 본다.
+    python paper.py arrange <작업본.hwpx> @뼈대.json
+        블록을 원하는 순서·개수로 늘어놓아 본문을 새로 짠다(목록에 없는 블록은 지워짐).
+        {"blocks": ["p3", {"from": "p8", "text": "…", "texts": {"p9": "…"}, "table": {"rows": [[…]]}, "break": true}],
+         "drop_other_sections": true}
+    python paper.py table <작업본.hwpx> <표 안 pid> @표.json
+        표를 양식 칸 모양으로 다시 만든다: {"rows": [["머리", …], […]], "widths": [1, 2], "align": ["c", "l"], "header": 1}
+    python paper.py delete-section <작업본.hwpx> <구역 번호>
+        뒤쪽 구역(붙임 서식 등)을 지운다.
     python paper.py set <작업본.hwpx> '{"p12": "새 글", "p13": "…"}'   또는   set <작업본.hwpx> @바꿀목록.json
         문단 글자 바꾸기. 글자 단위로 비교해 그대로인 부분은 원래 모양(굵게 등)을 지키고,
         새로 들어간 글자는 바로 앞 글자의 모양을 따른다. 여러 문단을 한 번에.
         paras 결과의 "look"(정렬·글꼴·크기·굵게)을 보고 그 자리 역할에 맞는 문단을 고른다(빈 간격 줄에 본문을 넣지 않기).
     python paper.py clone <작업본.hwpx> <pid> "새 글" [--before]
         그 문단을 복제해 바로 뒤(앞)에 넣고 글을 채운다. 목록 항목을 늘릴 때.
-    python paper.py delete <작업본.hwpx> <pid> [<pid> …]
-        문단 지우기(표 칸의 마지막 문단은 글만 비운다).
+    python paper.py delete <작업본.hwpx> <pid> [<pid> …] [--force]
+        문단 지우기(표 칸의 마지막 문단은 글만 비운다). 표·상자·그림을 품은 문단은 --force 없이는 지우지 않는다.
     python paper.py clone-row <작업본.hwpx> <칸 안 문단 pid> [--count N]
         그 칸이 든 표 행을 복제해 바로 아래에 붙인다(행 수·주소 자동 조정). 새 행의 글은 비운다.
     python paper.py break <작업본.hwpx> <pid>
@@ -27,7 +39,8 @@ Claude는 작업본의 문단을 아래 명령으로 고치고, `serve`로 검�
           1) 줄 나눔을 어절 단위로(낱말이 줄 끝에서 잘리지 않게)
           2) 마지막 줄에 한두 낱말만 남은 문단은 그 문단만 자간을 줄여(최대 -10%) 한 줄을 당김
           3) 쪽 끝에 홀로 남은 제목은 '다음 문단과 함께'를 켜서 다음 쪽 내용과 붙임
-          4) --pages N: 넘치면 줄간격·문단 간격을 같은 비율로(최대 약 18%)
+          4) --pages N: 넘치면 줄간격·문단 간격을 같은 비율로(최대 약 18%) 줄이고,
+             모자라면 같은 비율로 늘려(최대 15%) 보고, 그래도 모자라면 "underfill"로 알린다(빈 쪽으로 채우지 않음)
           5) --shrink: 그래도 넘치면 글자 크기를 같은 비율로(본문 11.5pt까지). 사용자가 허락했을 때만.
           --report: 아무것도 바꾸지 않고 낱말 잘림·홀로 남은 제목·짧은 끝줄·쪽수만 알려 준다("원본 모양 그대로" 요청일 때).
         결과: {"pages", "tightened", "suggest_shorten", "word_splits", "orphan_headings", "line_scale", "font_scale", "note"}
