@@ -572,7 +572,10 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
     # 좁은 열이 세로 글씨가 되지 않게: 칸 여백 + 글자(최대 5자) 너비만큼은 보장하고, 넓은 열에서 덜어 온다
     mg = re.search(r'<hp:cellMargin left="(\d+)" right="(\d+)"', body_tpl[0]["xml"])
     margin = (int(mg.group(1)) + int(mg.group(2))) if mg else 1000
-    need = [margin + 300 + 1300 * min(2 if widths else 5, max(2, max(len(str(r[c]).split(chr(10))[0]) for r in rows))) for c in range(ncol)]
+    def longest(c):
+        return max(len(str(r[c]).split(chr(10))[0]) for r in rows)
+    # 「●」·「3」처럼 한 글자뿐인 열(월별 일정표의 달 칸)은 한 글자 너비만 잡아 넓은 열(항목 이름)이 좁아지지 않게
+    need = [margin + 300 + 1300 * min(2 if widths else 5, max(1 if longest(c) <= 1 else 2, longest(c))) for c in range(ncol)]
     for _ in range(ncol * 3):
         short = [c for c in range(ncol) if ws[c] < need[c]]
         if not short:
