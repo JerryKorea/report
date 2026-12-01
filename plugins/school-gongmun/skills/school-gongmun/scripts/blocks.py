@@ -436,7 +436,7 @@ def _one_run_para(pxml, text, bold_ids, want_bold):
 
 
 def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=None, row_height=None, body_pt=0.0,
-                  total_width=None, font_pt=None):
+                  total_width=None, font_pt=None, bold_cols=None):
     """양식 표(tbl XML)의 칸 모양을 본떠 rows(2차원 글 목록) 크기의 새 표 XML을 만든다(합친 칸 없음).
     칸 테두리·배경은 위치(머리행·본문·마지막 행 × 첫·가운데·끝 열)대로, 글 모양은 본문 칸 중 알맞은 것으로.
     align: 열마다 "c"(가운데)·"l"(왼쪽)·"j"(양쪽)·"r"(오른쪽). 주지 않으면 양식 칸 정렬을 따른다."""
@@ -456,6 +456,22 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
     R = len(orig)
     head_tpl = plain_cells(orig[0])
     body_i = R // 2 if R >= 3 else R - 1   # 머리행 바로 아래 행은 위가 이중선인 경우가 많아 가운데 행을 본보기로
+    if R >= 3:   # 양식 표의 머리가 2행 이상이면(머리 색 행이 본문 본보기가 되지 않게) 머리 배경색이 없는 행 중 가운데
+        def fills(r):
+            out = set()
+            for c in r:
+                m = re.search(r'borderFillIDRef="(\d+)"', c["xml"])
+                bm = m and re.search(r'<hh:borderFill id="%s"[ >].*?</hh:borderFill>' % m.group(1), hdr or "", re.S)
+                fc = bm and re.search(r'faceColor="(#[0-9A-Fa-f]{6})"', bm.group())
+                col = fc.group(1).upper() if fc else None
+                if col and col not in ("#FFFFFF",):
+                    out.add(col)
+            return out
+        head_fill = fills(orig[0])
+        if head_fill:
+            cand = [i for i in range(1, R) if orig[i] and not (fills(orig[i]) and fills(orig[i]) <= head_fill)]
+            if cand and body_i not in cand:
+                body_i = cand[len(cand) // 2]
     body_tpl = plain_cells(orig[body_i]) if orig[body_i] else head_tpl
     last_tpl = plain_cells(orig[-1]) if orig[-1] else body_tpl
     if header == 0:
@@ -545,6 +561,10 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
                 wb = _cell_style(csrc["xml"], bold_ids, align_of)["bold"]
             else:
                 wb = False
+            want_b = None   # bold_cols: 열마다 본문 칸 굵게(true)·보통(false), 주지 않으면 양식대로
+            if bold_cols and ri >= header and ci < len(bold_cols) and bold_cols[ci] is not None:
+                want_b = bool(bold_cols[ci])
+                wb = want_b
             wa = "CENTER" if ri < header else want_align(ci)   # 머리 행은 늘 가운데
             if str(text).strip().replace(" ", "") in ("합계", "계", "소계", "총계", "총액"):
                 wa = "CENTER"
@@ -557,8 +577,9 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
                 if cpm:
                     cur = hedit.char_pt(cpm.group(1))
                     tgt = font_pt or (max(10.0, min(12.0, body_pt - 2)) if body_pt and cur > body_pt else None)
-                    if tgt and abs(cur - tgt) >= 0.05 or (ri >= header and ci > 0 and hedit.char_bold(cpm.group(1))):
-                        nb = None if ri < header else (False if ci > 0 else None)
+                    isb = hedit.char_bold(cpm.group(1))
+                    if (tgt and abs(cur - tgt) >= 0.05) or (ri >= header and ci > 0 and isb and want_b is not True)                             or (want_b is not None and want_b != isb):
+                        nb = None if ri < header else (want_b if want_b is not None else (False if ci > 0 else None))
                         first = re.sub(r'charPrIDRef="\d+"', f'charPrIDRef="{hedit.char_variant(cpm.group(1), pt=tgt, bold=nb)}"', first)
             paras_xml = "".join(_one_run_para(first, line, bold_ids | _new_bold(hedit), wb) for line in str(text).split(chr(10)))
             x = x[:ps[0][0]] + paras_xml + x[ps[-1][1]:]
@@ -618,7 +639,8 @@ def cmd_table(path, pid, spec):
         hed = HeaderEdit(data["Contents/header.xml"].decode("utf-8"))
         _, bpt = _body_char(paras, data, hed)
         new = rebuild_table(t[sp[0]:sp[1]], spec["rows"], spec.get("widths"), int(spec.get("header", 1)),
-                            hed.h, spec.get("align"), hed, spec.get("row_height"), bpt, None, spec.get("font_pt"))
+                            hed.h, spec.get("align"), hed, spec.get("row_height"), bpt, None, spec.get("font_pt"),
+                            spec.get("bold"))
         data["Contents/header.xml"] = hed.result().encode("utf-8")
     except ValueError as e:
         return {"ok": False, "reason": str(e)}
@@ -856,7 +878,7 @@ def _apply_entry(P, t, top, members, entry, hdr=None, hedit=None, ctx=None):
             fpt, tw = spec.get("font_pt"), None
         seg = seg[:rel[0]] + rebuild_table(seg[rel[0]:rel[1]], spec["rows"], spec.get("widths"), int(spec.get("header", 1)),
                                            hdr if hedit is None else hedit.h, spec.get("align"), hedit, spec.get("row_height"),
-                                           ctx.get("body_pt", 0.0), tw, fpt) + seg[rel[1]:]
+                                           ctx.get("body_pt", 0.0), tw, fpt, spec.get("bold")) + seg[rel[1]:]
     if hedit is not None and not re.search(r"<hp:(%s)[ >]" % SHAPES, seg):
         # 블록 정렬·굵게·크기(그 줄만): {"align": "r", "bold": true, "pt": 12}
         al = ALIGN_KEY.get(str(entry.get("align", "")).lower()[:1]) if entry.get("align") else None

@@ -6,6 +6,7 @@ patch_document는 글자만 바꿀 수 있고 블록(문단·표·행)을 더하
 
 사용법 (입력과 출력은 같은 경로여도 된다):
 
+  python hwpx_edit.py scrub-meta <파일.hwpx> [--title "새 제목"]   파일 속성의 옛 작성자·제목·주제·키워드 지우기(그 파일을 바로 고침)
   python hwpx_edit.py replace   <in> <out> <바꿀목록.json>
       글자 바꾸기. JSON은 {"원래 문자열": "새 문자열"}. 미리보기 텍스트(Preview/PrvText.txt)도 함께 바꾼다.
       키는 '○○○○'처럼 여러 곳에 있는 자리표시자 대신 줄 전체를 쓴다(모든 곳이 바뀌므로).
@@ -677,6 +678,11 @@ def main():
         res = cmd_no_page_break(a[1], a[2])
     elif cmd == "text":
         res = cmd_text(a[1])
+    elif cmd == "scrub-meta":   # 파일 속성(작성자·제목·주제·키워드·날짜 글) 지우기, 제목은 --title로
+        infos, data = load(a[1])
+        scrub_meta(data, title=opt("--title", ""))
+        save(a[1], infos, data)
+        res = {"ok": True, "path": a[1]}
     else:
         print(__doc__)
         return 0

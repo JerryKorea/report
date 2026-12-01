@@ -39,6 +39,10 @@ Claude는 작업본의 문단을 아래 명령으로 고치고, `serve`로 검�
     python paper.py break <작업본.hwpx> <pid> [--off]
         그 문단부터 새 쪽에서 시작(쪽 나눔). fit이 알려 준 '쪽 끝에 홀로 남은 제목'을 다음 쪽으로 넘길 때.
     python paper.py delete-row <작업본.hwpx> <칸 안 문단 pid>
+    python paper.py clone-col <작업본.hwpx> <칸 안 문단 pid> [--before]
+        그 칸의 열을 복제해 오른쪽(--before면 왼쪽)에 빈 열을 넣는다. 가로로 합친 칸은 넓혀서 새 열까지 덮는다.
+    python paper.py delete-col <작업본.hwpx> <칸 안 문단 pid>
+        그 칸의 열을 지운다. 그 열을 덮던 합친 칸은 좁힌다. 두 명령 모두 표 전체 너비는 그대로(열 너비 같은 비율).
         그 칸이 든 표 행을 지운다.
     python paper.py valign <작업본.hwpx> <칸 안 pid> [top|center|bottom]
         그 표 칸의 글 세로 정렬. 행 높이가 고정된 양식 칸(회의록 「회의내용」 등)에 글이 적어 위아래가 비면 top으로 위에 붙인다.
@@ -421,6 +425,112 @@ def cmd_delete_row(path, pid):
     strip_lineseg(data)
     hx.save(path, infos, data)
     return {"ok": True, "rows": len(rows_xml)}
+
+
+def _col_widths(rows_cells, ncol):
+    """열마다 너비: 합치지 않은 칸에서 읽고, 없으면 합친 칸 너비를 나눠 어림."""
+    w = [None] * ncol
+    for cells in rows_cells:
+        for c in cells:
+            if c["cs"] == 1 and c["col"] < ncol and w[c["col"]] is None:
+                w[c["col"]] = c["w"]
+    for cells in rows_cells:
+        for c in cells:
+            span = range(c["col"], min(ncol, c["col"] + c["cs"]))
+            miss = [k for k in span if w[k] is None]
+            if miss:
+                known = sum(w[k] for k in span if w[k] is not None)
+                for k in miss:
+                    w[k] = max(1, (c["w"] - known) // len(miss))
+    return [x or 1 for x in w]
+
+
+def _set_cell_geom(x, col=None, cs=None, w=None, blank=False):
+    tail_at = x.rfind("</hp:subList>")
+    head, tail = x[:tail_at], x[tail_at:]
+    if col is not None:
+        tail = re.sub(r'(<hp:cellAddr colAddr=")\d+', lambda m: f"{m.group(1)}{col}", tail, count=1)
+    if cs is not None:
+        tail = re.sub(r'(<hp:cellSpan colSpan=")\d+', lambda m: f"{m.group(1)}{cs}", tail, count=1)
+    if w is not None:
+        tail = re.sub(r'(<hp:cellSz width=")\d+', lambda m: f"{m.group(1)}{w}", tail, count=1)
+    if blank:
+        for q in sorted(scan(head), key=lambda q: -q["start"]):
+            head = _set_in_section(head, q, "")
+    return head + tail
+
+
+def cmd_col(path, pid, op, before=False):
+    """표 열 하나를 복제(op='clone', 오른쪽에 빈 열; before면 왼쪽)하거나 지운다(op='delete').
+    합친 칸(가로로 여러 열을 덮는 칸)은 지우지 않고 넓히거나 좁힌다. 표 전체 너비는 그대로(열 너비를 같은 비율로)."""
+    import blocks
+    ctx = _row_ctx(path, pid)
+    if not ctx:
+        return {"ok": False, "reason": "표 칸 안의 문단 pid가 아닙니다"}
+    infos, data, p, t, ts, te, tbl, rows, ri = ctx
+    rows_xml = [tbl[a:b] for a, b in rows]
+    rows_cells = [blocks._cells(r) for r in rows_xml]
+    rel = p["start"] - ts - rows[ri][0]
+    me = next((c for c in rows_cells[ri] if c["start"] <= rel < c["end"]), None)
+    if not me:
+        return {"ok": False, "reason": "칸을 찾지 못했습니다"}
+    if me["cs"] > 1:
+        return {"ok": False, "reason": "가로로 합친 칸입니다. 합치지 않은 칸(같은 열의 다른 행) 안의 pid를 주세요"}
+    c0 = me["col"]
+    ncol = int(re.search(r'colCnt="(\d+)"', tbl).group(1))
+    widths = _col_widths(rows_cells, ncol)
+    total = sum(widths)
+    if op == "delete":
+        if ncol <= 1:
+            return {"ok": False, "reason": "열이 하나뿐입니다"}
+        neww = widths[:c0] + widths[c0 + 1:]
+    else:
+        at = c0 if before else c0 + 1
+        neww = widths[:at] + [widths[c0]] + widths[at:]
+    s = total / sum(neww)
+    neww = [max(1, int(round(w * s))) for w in neww]
+    neww[-1] += total - sum(neww)
+    out_rows = []
+    for r, cells in zip(rows_xml, rows_cells):
+        pieces, last = [], 0
+        for c in cells:
+            pieces.append(r[last:c["start"]])
+            last = c["end"]
+            a, b = c["col"], c["col"] + c["cs"]   # 이 칸이 덮는 열 [a, b)
+            x = c["xml"]
+            if op == "delete":
+                if a == c0 and c["cs"] == 1:
+                    continue   # 지운 열의 칸
+                na = a - 1 if a > c0 else a
+                ncs = c["cs"] - 1 if a <= c0 < b else c["cs"]
+            else:
+                at = c0 if before else c0 + 1
+                if c["cs"] > 1 and a <= c0 < b:   # 복제하는 열을 덮는 합친 칸은 한 열 넓힌다(시작 열 그대로)
+                    na, ncs = a, c["cs"] + 1
+                else:
+                    na, ncs = (a + 1 if a >= at else a), c["cs"]
+            x2 = _set_cell_geom(x, col=na, cs=ncs, w=sum(neww[na:na + ncs]))
+            if op != "delete" and a == c0 and c["cs"] == 1:   # 복제할 열의 칸: 빈 사본을 옆에
+                at = c0 if before else c0 + 1
+                dup = _set_cell_geom(x, col=at, cs=1, w=neww[at], blank=True)
+                if before:
+                    x2 = _set_cell_geom(x, col=c0 + 1, cs=1, w=neww[c0 + 1])
+                    pieces.append(dup + x2)
+                else:
+                    pieces.append(x2 + dup)
+                continue
+            pieces.append(x2)
+        pieces.append(r[last:])
+        out_rows.append("".join(pieces))
+    head, tail = tbl[:rows[0][0]], tbl[rows[-1][1]:]
+    head = re.sub(r'colCnt="\d+"', f'colCnt="{len(neww)}"', head, count=1)
+    head = re.sub(r"<hp:cellzoneList>.*?</hp:cellzoneList>", "", head, flags=re.S)
+    data[p["sec"]] = (t[:ts] + head + "".join(out_rows) + tail + t[te:]).encode("utf-8")
+    strip_lineseg(data)
+    hx.save(path, infos, data)
+    return {"ok": True, "cols": len(neww),
+            "note": ("열을 지웠습니다." if op == "delete" else "빈 열을 넣었습니다. paras로 새 pid를 확인해 set으로 채우세요.")
+            + " 합친 칸은 그대로 두고 넓이만 맞췄습니다. 표 전체 너비는 같습니다."}
 
 
 ALIGN = {"LEFT": "왼쪽", "RIGHT": "오른쪽", "CENTER": "가운데", "JUSTIFY": "양쪽", "DISTRIBUTE": "배분", "DISTRIBUTE_SPACE": "나눔"}
@@ -1029,6 +1139,32 @@ def _spacer_pps_after(path, pid):
     return out
 
 
+def _float_tables(path):
+    """행이 3개 이상인 바깥 표 중 '글자처럼 취급'(treatAsChar=1)인 것을 쪽에서 나뉠 수 있는 표로 바꾼다. 바꾼 개수."""
+    infos, data = hx.load(path)
+    n = 0
+    for sec in hx.sections(data):
+        t = data[sec].decode("utf-8")
+        out, last, depth = [], 0, 0
+        for m in re.finditer(r"<hp:tbl [^>]*>|</hp:tbl>", t):
+            if m.group().startswith("</"):
+                depth -= 1
+                continue
+            depth += 1
+            if depth != 1 or int((re.search(r'rowCnt="(\d+)"', m.group()) or [0, 0])[1]) < 3:
+                continue
+            pm = re.compile(r'<hp:pos treatAsChar="1"').search(t, m.end(), m.end() + 600)
+            if pm:
+                out.append(t[last:pm.start()] + '<hp:pos treatAsChar="0"')
+                last = pm.end()
+                n += 1
+        if n:
+            data[sec] = ("".join(out) + t[last:]).encode("utf-8")
+    if n:
+        hx.save(path, infos, data)
+    return n
+
+
 def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
     """어절 줄나눔 → 짧은 끝줄 자간 당기기(최대 -10%) → 홀로 남은 제목 붙이기
     → (쪽수가 넘치면) 줄간격·문단 간격 비율 → (--shrink면) 글자 크기 비율(본문 11.5pt까지)."""
@@ -1113,6 +1249,23 @@ def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
             if not changed_:
                 break
             info, pages, splits, orphans = apply()
+        # 쪽 아래가 크게 빈 것이 '글자처럼 취급' 표(쪽을 넘어 나뉘지 못하고 통째로 넘어감) 때문이면,
+        # 표를 쪽에서 나뉠 수 있게 바꿔 본다. 빈 쪽이 줄지 않거나 쪽수가 늘면 되돌린다.
+        floated = 0
+        if any(f < 0.8 for f in LAST_FILL[:-1]):
+            sparse_before, pages_before = sum(1 - f for f in LAST_FILL[:-1]), pages
+            keep_ = orig + ".before-float"
+            shutil.copyfile(orig, keep_)
+            n_ = _float_tables(orig)
+            if n_:
+                info, pages, splits, orphans = apply()
+                if pages > pages_before or (target_pages and pages > target_pages) \
+                        or sum(1 - f for f in LAST_FILL[:-1]) >= sparse_before - 0.05:
+                    shutil.copyfile(keep_, orig)
+                    info, pages, splits, orphans = apply()
+                else:
+                    floated = n_
+            os.remove(keep_)
         # 쪽수 맞추기 1: 줄간격·문단 간격을 같은 비율로(최대 약 18%)
         if target_pages and pages > target_pages:
             for s_ in (0.95, 0.9, 0.86, 0.82):
@@ -1162,6 +1315,7 @@ def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
             "line_scale": scale, "font_scale": fscale, "word_break": "어절",
             "word_splits": splits, "orphan_headings": orphans, "kept_with_next": sorted(keep_next), "page_breaks": breaks,
             "underfill": under,
+            "split_tables": floated,
             "page_fill": fill,
             "sparse_pages": [{"page": n, "note": "이 쪽 아래가 35% 넘게 비었습니다(keep·쪽 나눔으로 다음 내용이 통째로 넘어감). keep 묶음을 줄이거나 표 행 높이를 낮추세요."} for n in sparse],
             "last_page_fill": fill[-1] if fill else None,
@@ -1242,7 +1396,20 @@ def cmd_verify(path, base=None):
     else:
         btexts = checks.load_base_texts(path)
     left = checks.leftovers(btexts, paras, fixed) if btexts else None
-    ok = not missing and not (left and (left["ident"] or left["lines"])) and not fmt and not weekday
+    meta_left = []   # 파일 속성(문서 정보)에 남은 옛 작성자·제목
+    try:
+        _, d_ = hx.load(path)
+        hpf = next((d_[k].decode("utf-8") for k in d_ if k.endswith("content.hpf")), "")
+        for name in ("creator", "subject", "description", "keyword"):
+            m_ = re.search(r'<opf:meta name="%s"[^>]*>([^<]+)</opf:meta>' % name, hpf)
+            if m_ and m_.group(1).strip():
+                meta_left.append(f"{name}: {m_.group(1).strip()[:40]}")
+        tm = re.search(r"<opf:title>([^<]+)</opf:title>", hpf)
+        if tm and btexts and NORM.sub("", tm.group(1)) and NORM.sub("", tm.group(1)) not in NORM.sub("", " ".join(p["text"] for p in paras)):
+            meta_left.append(f"title: {tm.group(1).strip()[:40]}")
+    except Exception:
+        pass
+    ok = not missing and not (left and (left["ident"] or left["lines"])) and not fmt and not weekday and not meta_left
     note = []
     if btexts is None:
         note.append("양식 글 기록이 없어 옛 글 검사는 못 했습니다(--base 바탕.hwpx로 다시 돌리세요).")
@@ -1250,13 +1417,15 @@ def cmd_verify(path, base=None):
         note.append("leftover_values: 양식에 있던 값이 그대로 있습니다. 이번 문서의 값이 맞는지 하나씩 확인하고, 아니면 고치거나 ○○로 비우세요.")
     if left and left["lines"]:
         note.append("leftover_lines: 양식 문장이 글자 하나 다르지 않고 남았습니다. 이번 문서에 맞는 글인지 확인하세요.")
+    if meta_left:
+        note.append("file_info: 파일 속성(문서 정보)에 옛 작성자·제목이 남았습니다. `python scripts/hwpx_edit.py scrub-meta <작업본>`으로 지우세요.")
     if fmt:
         note.append("format: 공문 표기를 제안대로 고치세요(바탕 문서에 원래 있던 오류면 고치고 보고에 적기).")
     if unfilled:
         note.append(f"○○ 빈칸 {unfilled}곳이 남았습니다(사용자가 채울 칸이면 보고에 적기).")
     return {"ok": ok, "missing_fixed": missing, "leftover_values": (left or {}).get("ident", []),
             "leftover_lines": (left or {}).get("lines", [])[:30], "format": fmt, "weekday": weekday,
-            "unfilled": unfilled, "note": " ".join(note)}
+            "unfilled": unfilled, "file_info": meta_left, "note": " ".join(note)}
 
 
 def _lock_items(raw):
@@ -1590,6 +1759,8 @@ def main():
         res = {"ok": bool(o), "pid": a[2], "applied_to": o,
                "note": (("그 문단 앞의 쪽 나눔을 없앴습니다." if off else "이 문단(제목 상자면 상자 전체)부터 새 쪽에서 시작합니다.")
                         if o else f"{a[2]} 없음")}
+    elif cmd in ("clone-col", "delete-col"):
+        res = cmd_col(path, a[2], "delete" if cmd == "delete-col" else "clone", "--before" in a)
     elif cmd == "clone-row":
         res = cmd_clone_row(path, a[2], int(a[a.index("--count") + 1]) if "--count" in a else 1)
     elif cmd == "delete-row":

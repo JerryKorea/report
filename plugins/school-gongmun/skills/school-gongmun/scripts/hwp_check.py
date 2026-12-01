@@ -84,9 +84,17 @@ def main():
                 import fitz  # PyMuPDF
                 hwp.Clear(1)
                 doc = fitz.open(pdf)
-                for i, page in enumerate(doc, 1):
+                # 한 장에 2쪽씩 찍는 양식(모아찍기)은 PDF가 가로 용지 한 장에 2쪽이다: 반씩 잘라 쪽마다 그림 하나
+                clips = []
+                for page in doc:
+                    r = page.rect
+                    if r.width > r.height and len(doc) < pages:
+                        clips += [(page, fitz.Rect(0, 0, r.width / 2, r.height)), (page, fitz.Rect(r.width / 2, 0, r.width, r.height))]
+                    else:
+                        clips.append((page, None))
+                for i, (page, clip) in enumerate(clips[:max(pages, len(doc))], 1):
                     out = os.path.join(images_dir, f"{base}_p{i}.png")
-                    page.get_pixmap(dpi=200).save(out)
+                    page.get_pixmap(dpi=200, clip=clip).save(out)
                     image_files.append(out)
                 doc.close()
                 pages_from_pdf = True
@@ -110,6 +118,15 @@ def main():
             pass
     if resave:
         os.replace(tmp, src)
+    if to_hwpx and os.path.exists(to_hwpx):   # 옛 문서의 작성자·제목 등 문서 정보는 새 바탕에 남기지 않는다
+        try:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            import hwpx_edit as hx
+            infos_, data_ = hx.load(to_hwpx)
+            hx.scrub_meta(data_, title="")
+            hx.save(to_hwpx, infos_, data_)
+        except Exception:
+            pass
     result = {"ok": True, "pages": pages, "pdf": pdf}
     if images_dir:
         result["images"] = image_files
