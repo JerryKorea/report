@@ -564,8 +564,8 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
         return tpl[len(tpl) // 2] if len(tpl) >= 3 else tpl[0] if c < ncol / 2 else tpl[-1]
 
     total = total_width or sum(c["w"] for c in orig[0]) or int(re.search(r'<hp:sz width="(\d+)"', tbl).group(1))
-    if widths and len(widths) == ncol:
-        wts = [max(0.1, float(x)) for x in widths]
+    if widths:
+        wts = ([max(0.1, float(x)) for x in widths] + [1.0] * ncol)[:ncol]
     else:   # 칸 글 길이로 어림(2~20자 사이로 자름)
         wts = [max(2, min(20, max(len(str(r[c])) for r in rows))) for c in range(ncol)]
     ws = [int(total * w / sum(wts)) for w in wts]
@@ -703,6 +703,8 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
     head = re.sub(r"<hp:cellzoneList>.*?</hp:cellzoneList>", "", head, flags=re.S)
     head = re.sub(r'rowCnt="\d+"', f'rowCnt="{len(rows)}"', head, count=1)
     head = re.sub(r'colCnt="\d+"', f'colCnt="{ncol}"', head, count=1)
+    if len(rows) <= 3:   # 흐름도·조직도·상자·짧은 표는 쪽에서 갈리지 않고 통째로 넘어가게
+        head = re.sub(r'pageBreak="\w+"', 'pageBreak="NONE"', head, count=1)
     head = re.sub(r'(<hp:sz width=")\d+(" [^>]*?height=")\d+', lambda m: f"{m.group(1)}{total}{m.group(2)}{sum(heights)}", head, count=1)
     return head + "".join(new_rows) + foot
 
@@ -746,7 +748,7 @@ def cmd_table(path, pid, spec):
     P.strip_lineseg(data)
     hx.save(path, infos, data)
     return {"ok": True, "rows": len(spec["rows"]), "cols": max(len(r) for r in spec["rows"]),
-            "note": "표를 양식 칸 모양으로 다시 만들었습니다(합친 칸 없음). pid가 바뀌었으니 paras로 다시 확인하세요."}
+            "note": "표를 양식 칸 모양으로 다시 만들었습니다(칸 사전의 cs·rs로 준 합친 칸만 합쳐짐). pid가 바뀌었으니 paras로 다시 확인하세요."}
 
 
 # ---------------------------------------------------------------- 구역
@@ -1118,6 +1120,9 @@ def cmd_arrange(path, plan):
     _refresh_meta(data, new_t)
     P.strip_lineseg(data)
     hx.save(path, infos, data)
+    fb = os.path.join(os.path.dirname(os.path.abspath(path)), ".기록", "fit-base.json")
+    if os.path.exists(fb):   # 뼈대를 새로 짰으니 지난 쪽 다듬기 기록은 맞지 않는다
+        os.remove(fb)
     _, _, paras2 = P.model(path)
     return {"ok": True, "blocks": len(out), "paragraphs": len(paras2), "notes": notes,
             "note": "뼈대를 새로 짰습니다. pid가 모두 바뀌었으니 paras로 다시 보고 set으로 글을 채우세요."}

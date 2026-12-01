@@ -281,7 +281,7 @@ def _strip_links(seg):
     return seg
 
 
-def _plain_color(seg, hedit):
+def _plain_color(seg, hedit, red_only=False):
     """표 칸 글을 새 글로 바꿨을 때, 옛 글의 강조 글자색(빨강·파랑 등)이 새 글에 묻어 가지 않게 검정으로.
     밝은 글자색(어두운 칸 바탕의 흰 글자 등)은 그대로 둔다."""
     def dark(c):
@@ -290,7 +290,7 @@ def _plain_color(seg, hedit):
     def fix(m):
         cp = m.group(1)
         col = hedit.char_color(cp)
-        if col and col != "#000000" and dark(col):
+        if col and col != "#000000" and dark(col) and (not red_only or (int(col[1:3], 16) > 150 and int(col[3:5], 16) < 90)):
             return f'charPrIDRef="{hedit.char_variant(cp, color="#000000")}"'
         return m.group()
     return re.sub(r'(?<=<hp:run )charPrIDRef="(\d+)"', fix, seg)
@@ -323,6 +323,8 @@ def set_texts(path, changes, out=None):
             old_t, new_t = NORM.sub("", p["text"]), NORM.sub("", new)
             if p["table"] and new_t and new_t != old_t:   # 칸 글이 바뀌면 그 칸의 강조색(빨강 등)은 뜻을 잃는다
                 seg2 = _plain_color(seg2, hedit)
+            elif not p["table"] and new_t and difflib.SequenceMatcher(None, old_t, new_t).ratio() < 0.4:
+                seg2 = _plain_color(seg2, hedit, red_only=True)   # 본문 줄: 옛 「※ 기한 엄수」 같은 빨간 강조만 뺀다
             t = t[:p["start"]] + seg2 + t[p["end"]:]
         data[n] = t.encode("utf-8")
     data["Contents/header.xml"] = hedit.result().encode("utf-8")
@@ -367,6 +369,9 @@ def cmd_delete(path, pids, force=False):
                 if re.search(r"<hp:(tbl|rect|pic|container|ellipse|ole)[ >]", seg):
                     refused.append(k)
         pids = [k for k in pids if k not in refused]
+    sel = [by[k] for k in dict.fromkeys(pids) if k in by]   # 다른 고른 문단 안에 든 문단은 바깥 것을 지울 때 함께 사라진다
+    pids = [p["pid"] for p in sel if not any(q is not p and q["sec"] == p["sec"] and q["start"] <= p["start"] and p["end"] <= q["end"]
+                                             for q in sel)]
     for n in hx.sections(data):
         t = data[n].decode("utf-8")
         for p in sorted((by[k] for k in pids if k in by and by[k]["sec"] == n), key=lambda p: -p["start"]):
@@ -445,9 +450,37 @@ def cmd_delete_row(path, pid):
     if not ctx:
         return {"ok": False, "reason": "표 칸 안의 문단 pid가 아닙니다"}
     infos, data, p, t, ts, te, tbl, rows, ri = ctx
-    if re.search(r'rowSpan="([2-9]|\d{2,})"', tbl[rows[ri][0]:rows[ri][1]]):
-        return {"ok": False, "reason": "세로로 합친 칸이 있는 행은 지울 수 없습니다"}
+    import blocks
     rows_xml = [tbl[a:b] for a, b in rows]
+    cells = [blocks._cells(r) for r in rows_xml]
+    rh = [max([c["h"] for c in cs if c["rs"] == 1] or [0]) for cs in cells]
+
+    def span_set(x, rs=None, h=None, row=None):
+        tail_at = x.rfind("</hp:subList>")
+        head_, tail_ = x[:tail_at], x[tail_at:]
+        if rs is not None:
+            tail_ = re.sub(r'(<hp:cellSpan colSpan="\d+" rowSpan=")\d+', lambda m: f"{m.group(1)}{rs}", tail_, count=1)
+        if h is not None:
+            tail_ = re.sub(r'(<hp:cellSz width="\d+" height=")\d+', lambda m: f"{m.group(1)}{max(283, h)}", tail_, count=1)
+        return head_ + tail_
+    # 위에서 이 행까지 세로로 합친 칸은 한 행 줄인다
+    for r_ in range(ri):
+        for c in cells[r_]:
+            if c["rs"] > 1 and r_ + c["rs"] - 1 >= ri:
+                new = span_set(c["xml"], rs=c["rs"] - 1, h=c["h"] - (rh[ri] or 0))
+                rows_xml[r_] = rows_xml[r_].replace(c["xml"], new, 1)
+    # 이 행에서 시작해 아래로 합친 칸은 다음 행으로 옮긴다
+    moving = [c for c in cells[ri] if c["rs"] > 1]
+    if moving and ri + 1 < len(rows_xml):
+        nxt = rows_xml[ri + 1]
+        ncells = blocks._cells(nxt)
+        for c in moving:
+            new = span_set(c["xml"], rs=c["rs"] - 1, h=c["h"] - (rh[ri] or 0))
+            after = [x for x in ncells if x["col"] < c["col"]]
+            pos = after[-1]["end"] if after else nxt.find(">") + 1
+            nxt = nxt[:pos] + new + nxt[pos:]
+            ncells = blocks._cells(nxt)
+        rows_xml[ri + 1] = nxt
     del rows_xml[ri]
     rows_xml = _renumber(tbl, rows_xml)
     head, tail = tbl[:rows[0][0]], tbl[rows[-1][1]:]
@@ -546,10 +579,19 @@ def cmd_col(path, pid, op, before=False):
             if op != "delete" and a == c0 and c["cs"] == 1:   # 복제할 열의 칸: 빈 사본을 옆에
                 at = c0 if before else c0 + 1
                 dup = _set_cell_geom(x, col=at, cs=1, w=neww[at], blank=True)
+                inner = next((q for q in cells if q["col"] + q["cs"] == c0 and q["cs"] == 1), None)
+                ibf = inner and re.search(r'borderFillIDRef="(\d+)"', inner["xml"][:inner["xml"].find(">")])
                 if before:
                     x2 = _set_cell_geom(x, col=c0 + 1, cs=1, w=neww[c0 + 1])
+                    if c0 == 0:   # 첫 열 앞에 넣으면 원래 첫 열 칸은 안쪽 칸 테두리로
+                        right = next((q for q in cells if q["col"] == c0 + 1 and q["cs"] == 1), None)
+                        rbf = right and re.search(r'borderFillIDRef="(\d+)"', right["xml"][:right["xml"].find(">")])
+                        if rbf:
+                            x2 = re.sub(r'borderFillIDRef="\d+"', f'borderFillIDRef="{rbf.group(1)}"', x2, count=1)
                     pieces.append(dup + x2)
                 else:
+                    if c0 + 1 == len(widths) and ibf:   # 마지막 열 뒤에 넣으면 원래 마지막 열 칸은 안쪽 칸 테두리로
+                        x2 = re.sub(r'borderFillIDRef="\d+"', f'borderFillIDRef="{ibf.group(1)}"', x2, count=1)
                     pieces.append(x2 + dup)
                 continue
             pieces.append(x2)
@@ -1023,6 +1065,16 @@ def _restore_base(path):
     h = data["Contents/header.xml"].decode("utf-8")
     if os.path.exists(bp):
         base = json.load(open(bp, encoding="utf-8"))
+        sig = base.get("clone_sig", {})
+        for cid, want in sig.items():   # fit이 만든 글자 모양이 그대로 있어야 같은 문서다
+            m = re.search(r'<hh:charPr id="%s"[ >].*?</hh:charPr>' % cid, h, re.S)
+            if not m or str(hash(re.sub(r'<hh:charPr id="\d+"', "", m.group()))) != want:
+                base = None
+                break
+        if base is None or len(re.findall(r'<hh:paraPr id="', h)) < len(base.get("para", {})):
+            os.remove(bp)
+    if os.path.exists(bp):
+        base = json.load(open(bp, encoding="utf-8"))
         for pid_, vals in base["para"].items():
             m = re.search(r'<hh:paraPr id="%s"[ >].*?</hh:paraPr>' % pid_, h, re.S)
             if not m:
@@ -1423,6 +1475,12 @@ def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
                     break
         base["clones"] = clones
         base["font_scaled"] = fscale != 1.0
+        h_now = open_header(path)
+        base["clone_sig"] = {}
+        for cid in clones:
+            m = re.search(r'<hh:charPr id="%s"[ >].*?</hh:charPr>' % cid, h_now, re.S)
+            if m:
+                base["clone_sig"][cid] = str(hash(re.sub(r'<hh:charPr id="\d+"', "", m.group())))
         json.dump(base, open(_base_path(path), "w", encoding="utf-8"), ensure_ascii=False)
     finally:
         os.remove(orig)
@@ -1720,7 +1778,7 @@ class Session:
         m = re.search(r"\d+", str(want or ""))
         if m and pages > int(m.group()):
             warnings.append(f"고정 사항 쪽수 {m.group()}쪽인데 지금 {pages}쪽입니다(확정 때 맞춥니다)")
-        elif m and pages < int(m.group()):
+        elif m and pages < int(m.group()) and not (re.search(r"정도|가량|내외|안팎|쯤", str(want)) and pages >= int(m.group()) - 1):
             warnings.append(f"고정 사항 쪽수 {m.group()}쪽인데 지금 {pages}쪽입니다(내용이 모자랍니다. 보강할지 정해 주세요)")
         locks = set(self.locks())
         sugg = {NORM.sub("", x) for x in load_suggestions(self.path)}
