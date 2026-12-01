@@ -40,6 +40,8 @@ Claude는 작업본의 문단을 아래 명령으로 고치고, `serve`로 검�
         그 문단부터 새 쪽에서 시작(쪽 나눔). fit이 알려 준 '쪽 끝에 홀로 남은 제목'을 다음 쪽으로 넘길 때.
     python paper.py delete-row <작업본.hwpx> <칸 안 문단 pid>
         그 칸이 든 표 행을 지운다.
+    python paper.py valign <작업본.hwpx> <칸 안 pid> [top|center|bottom]
+        그 표 칸의 글 세로 정렬. 행 높이가 고정된 양식 칸(회의록 「회의내용」 등)에 글이 적어 위아래가 비면 top으로 위에 붙인다.
     python paper.py verify <작업본.hwpx> [--base 바탕.hwpx]
         확정 전 자동 검사: 고정 사항 값이 다 들어갔는지, 양식(바탕 문서)의 옛 날짜·전화·주소·금액·기관명·문장이
         그대로 남았는지, 공문 표기(날짜 띄어쓰기·시간·금액 쉼표·금액 한글 병기·「끝.」)·요일.
@@ -967,6 +969,28 @@ def set_page_break(path, pid, on=True):
     return o["pid"]
 
 
+def set_valign(path, pid, where):
+    """pid가 든 표 칸의 글 세로 정렬(top·center·bottom). 행 높이가 고정된 양식 칸에 글이 적어 위아래가 빌 때 위로 붙인다."""
+    va = {"top": "TOP", "위": "TOP", "center": "CENTER", "가운데": "CENTER", "bottom": "BOTTOM", "아래": "BOTTOM"}.get(where.lower())
+    if not va:
+        return None
+    infos, data, paras = model(path)
+    p = next((x for x in paras if x["pid"] == pid), None)
+    if not p:
+        return None
+    t = data[p["sec"]].decode("utf-8")
+    tc = t.rfind("<hp:tc ", 0, p["start"])
+    if tc < 0 or t.rfind("</hp:tc>", 0, p["start"]) > tc:
+        return None
+    sl = t.find("<hp:subList", tc)
+    sl_end = t.find(">", sl)
+    head = t[sl:sl_end]
+    head = re.sub(r'vertAlign="\w+"', f'vertAlign="{va}"', head) if "vertAlign=" in head else head + f' vertAlign="{va}"'
+    data[p["sec"]] = (t[:sl] + head + t[sl_end:]).encode("utf-8")
+    hx.save(path, infos, data)
+    return va
+
+
 def _para_pr(path, pid):
     """그 문단의 문단 모양 id. 같은 모양을 쓰는 문단 중 긴 글(본문)이 하나라도 있으면 None
     ('다음 문단과 함께'를 켜면 그 모양을 쓰는 모든 문단에 걸리므로 제목 전용 모양일 때만 쓴다)."""
@@ -1525,6 +1549,9 @@ def main():
             with open(out_p, "w", encoding="utf-8") as f:
                 json.dump(res, f, ensure_ascii=False, indent=0)
             res = {"ok": True, "out": os.path.abspath(out_p), "count": len(res)}
+    elif cmd == "valign":
+        v = set_valign(path, a[2], a[3] if len(a) > 3 else "top")
+        res = {"ok": bool(v), "pid": a[2], "vertAlign": v, "note": "" if v else "표 칸 안 문단 pid와 top·center·bottom을 주세요"}
     elif cmd == "verify":
         res = cmd_verify(path, a[a.index("--base") + 1] if "--base" in a else None)
     elif cmd == "keep":

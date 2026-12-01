@@ -129,7 +129,8 @@ def leftovers(base_texts, paras, fixed=None):
     - lines: 12자 넘는 문단이 글자 하나 다르지 않고 그대로 남은 것 (인사말 같은 흔한 글은 뺀다)"""
     new_full = "\n".join(p["text"] for p in paras)
     new_norm = NORM.sub("", new_full)
-    new_lines = {NORM.sub("", p["text"]) for p in paras}
+    one = re.compile(r"\s+")
+    new_lines = {one.sub(" ", p["text"]).strip() for p in paras}   # 띄어쓰기만 고친 줄은 「그대로 남음」이 아니다
     keep = NORM.sub("", " ".join(str(v) for v in (fixed or {}).values()))
     ident, lines, seen = [], [], set()
     for t in base_texts:
@@ -142,7 +143,7 @@ def leftovers(base_texts, paras, fixed=None):
                 seen.add(nv)
                 ident.append({"kind": kind, "text": v})
         n = NORM.sub("", t)
-        if len(n) > 12 and n in new_lines and n not in COMMON and n not in seen and "○" not in t:
+        if len(n) > 12 and one.sub(" ", t).strip() in new_lines and n not in COMMON and n not in seen and "○" not in t:
             seen.add(n)
             lines.append(t.strip()[:60])
     return {"ident": ident, "lines": lines}
