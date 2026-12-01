@@ -435,8 +435,8 @@
   <div class="step" data-short="시작" data-fork>
     <div class="st-head"><h2>어떻게 만들까요</h2></div>
     <div class="fork">
-      <button type="button" data-pick="quick" class="on"><span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><small>약</small><big>1분</big></span><b>추천 코스</b><p>문서 종류와 한두 줄 설명만. 나머지는 Claude가 물어봐요</p></button>
-      <button type="button" data-pick="full"><span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><small>약</small><big>3분</big></span><b>하나하나 고르기</b><p>일시·장소·예산까지 직접. 질문이 줄어요</p></button>
+      <button type="button" data-pick="quick" class="on"><span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><small>약</small><big>1분</big></span><b>추천 코스</b><p>문서 종류, 한두 줄 설명, 분량만. 나머지는 시안을 보며 정해요</p></button>
+      <button type="button" data-pick="full"><span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><small>약</small><big>3분</big></span><b>하나하나 고르기</b><p>목적·활동·일정·역할·예산과 양식까지 직접. 질문이 거의 없어요</p></button>
     </div>
     <div class="st-head" style="padding-top:4px"><h2>참고할 자료가 있는 폴더를 연결해 주세요</h2>
       <p>지난 문서, 받은 공문·붙임 서식, 메모 등을 <b>한 폴더에 모은 뒤</b> 그 폴더를 등록해 주세요. Claude가 이 자료를 먼저 읽고, 시안과 한글 파일도 이 폴더에 저장합니다.</p></div>
@@ -462,8 +462,10 @@
       <p>여기 없는 것은 Claude가 폴더 자료를 읽고 하나씩 물어봅니다. <button type="button" class="switch" data-mode="full">하나하나 고르기로 바꾸기</button></p></div>
     <div class="rows" id="quickRows">
       <div class="row stack"><div class="lab"><b>만들 문서</b></div><div class="seg2 kinds"></div></div>
-      <div class="row stack"><div class="lab"><b>무엇을 만들까요</b><p>생각나는 대로 한두 줄이면 됩니다</p></div>
-        <div><textarea name="brief" placeholder="예: 다음 주 월요일 점심시간에 하는 교복데이 계획안. 학생회가 사탕을 나눠 주고, 예산은 30만 원 정도. 작년 계획 참고해서 2쪽으로."></textarea></div></div>
+      <div class="row stack"><div class="lab"><b>무엇을 만들까요</b><p>생각나는 대로 한두 줄이면 됩니다. 날짜·장소·예산을 알면 같이 적어 주세요</p></div>
+        <div><textarea name="brief" placeholder="예: 2027학년도 학생회 학급 회의 활성화 계획. 매달 학급 회의를 하고 결과를 대의원회에서 모아 학교에 건의. 작년 계획 참고."></textarea></div></div>
+      <div class="row stack"><div class="lab"><b>분량</b></div><div class="choices"><label><input type="radio" name="qpages" value="" checked>내용에 맞게</label><label><input type="radio" name="qpages" value="1">1쪽</label><label><input type="radio" name="qpages" value="2">2쪽</label><label><input type="radio" name="qpages" value="3">3쪽</label><label><input type="radio" name="qpages" value="4~5">4~5쪽</label><label><input type="radio" name="qpages" value="6~8">6~8쪽</label><label><input type="radio" name="qpages" value="9~10">9~10쪽</label></div></div>
+      <div class="row stack"><div class="lab"><b>내용의 양</b><p>풍부하게: 결재 서류에 맞게 배경·운영 방법·유의 사항 등을 보강해 노란색으로 보여 줍니다(날짜·금액·이름은 지어내지 않음)</p></div><div class="choices"><label><input type="radio" name="qrich" value="full" checked>풍부하게 <small>(추천)</small></label><label><input type="radio" name="qrich" value="mid">보통</label><label><input type="radio" name="qrich" value="core">내가 준 것만</label></div></div>
     </div>
   </div>
 
@@ -495,23 +497,55 @@
 
   <!-- 3 -->
   <div class="step" data-short="내용">
-    <div class="st-head"><small>3단계 <em class="opt">선택 · 비우면 Claude가 물어봅니다</em></small><h2>무슨 내용인가요</h2></div>
-    <div class="rows">
-      <div class="row stack"><div class="lab"><b id="memoLab">내용 메모</b><p id="memoHelp">하고 싶은 활동, 역할 분담 등 생각나는 대로</p></div>
-        <div><textarea name="memo" placeholder="예: 점심시간에 교문 앞에서 교복 바르게 입기 캠페인. 학생회 임원이 사탕 나눔. 우수 학급 시상."></textarea></div></div>
-      <div class="row" id="budgetRow"><div class="lab"><b>예산</b><p>품목·단가·수량</p></div>
-        <div><input type="text" name="budget" placeholder="예: 막대사탕 250원×800개, 현수막 55,000원×2개 / 없음"></div></div>
+    <div class="st-head"><small>3단계 <em class="opt">선택 · 아는 것만 적으세요. 비운 것은 시안 화면의 「확인할 것」에서 묻습니다</em></small><h2>무슨 내용인가요</h2>
+      <p>여러 줄 칸은 <b>한 줄에 하나씩</b> 적으면 그대로 항목·표가 됩니다.</p></div>
+    <div class="rows kgrp" data-kind="계획안">
+      <div class="row stack"><div class="lab"><b>목적·배경</b><p>왜 하는지 한두 줄</p></div>
+        <div><textarea name="p_goal" rows="2" placeholder="예: 학급 회의를 정례화해 학생 의견이 학교 운영에 반영되는 구조를 만든다"></textarea></div></div>
+      <div class="row stack"><div class="lab"><b>주요 활동</b><p>한 줄에 활동 하나</p></div>
+        <div><textarea name="p_acts" rows="4" placeholder="매월 학급 회의(창체 시간)&#10;대의원회에서 학급 건의 취합&#10;학교장 간담회에서 건의 전달"></textarea></div></div>
+      <div class="row stack"><div class="lab"><b>추진 일정</b><p>한 줄에 「시기 - 할 일」</p></div>
+        <div><textarea name="p_sched" rows="3" placeholder="3월 - 학급 임원 연수&#10;4~11월 - 매월 학급 회의·대의원회&#10;12월 - 결과 보고"></textarea></div></div>
+      <div class="row stack"><div class="lab"><b>역할 분담</b><p>한 줄에 「담당 - 역할」</p></div>
+        <div><textarea name="p_roles" rows="3" placeholder="학생자치부 - 운영 총괄&#10;담임교사 - 학급 회의 지도&#10;학생회 - 건의 취합"></textarea></div></div>
+      <div class="row stack" id="budgetRow"><div class="lab"><b>예산</b><p>한 줄에 「품목 단가×수량」, 없으면 「없음」</p></div>
+        <div><textarea name="budget" rows="2" placeholder="회의 다과 20,000원×10회&#10;결과 자료집 인쇄 5,000원×30부"></textarea></div></div>
+      <div class="row"><div class="lab"><b>기대 효과</b></div><div><input type="text" name="p_effect" placeholder="비우면 Claude가 제안합니다"></div></div>
+      <div class="row"><div class="lab"><b>관련 근거</b><p>관련 공문·지침</p></div><div><input type="text" name="p_basis" placeholder="예: ○○교육청-1234(2027. 2. 10.) 학생자치 활성화 계획"></div></div>
+    </div>
+    <div class="rows kgrp" data-kind="가정통신문" hidden>
+      <div class="row stack"><div class="lab"><b>안내할 내용</b><p>무엇을 알리는지</p></div>
+        <div><textarea name="h_body" rows="3" placeholder="예: 겨울방학 생활 안내(방학 2027. 12. 24.(금), 개학 2028. 2. 3.(목))"></textarea></div></div>
+      <div class="row"><div class="lab"><b>학부모님이 할 일</b><p>기한까지</p></div><div><input type="text" name="h_todo" placeholder="예: 12. 15.(수)까지 참가 신청서 제출 / 없음"></div></div>
+      <div class="row stack"><div class="lab"><b>회신</b></div><div class="choices"><label><input type="radio" name="h_reply" value="" checked>필요 없음</label><label><input type="radio" name="h_reply" value="회신서(절취선 아래 동의·신청란)">회신서</label><label><input type="radio" name="h_reply" value="온라인 설문(링크·QR 자리)">온라인 설문</label></div></div>
+      <div class="row"><div class="lab"><b>준비물·유의 사항</b></div><div><input type="text" name="h_note" placeholder="비우면 Claude가 제안합니다"></div></div>
+      <div class="row"><div class="lab"><b>문의</b></div><div><input type="text" name="h_ask" placeholder="예: 학생안전부(☎ 02-000-0000)"></div></div>
+      <div class="row"><div class="lab"><b>발행일</b></div><div><input type="date" name="h_date" aria-label="발행일"></div></div>
+    </div>
+    <div class="rows kgrp" data-kind="공문" hidden>
+      <div class="row stack"><div class="lab"><b>문서 성격</b></div><div class="choices"><label><input type="radio" name="g_type" value="내부결재" checked>내부결재</label><label><input type="radio" name="g_type" value="교육청·기관에 제출(보고)">교육청에 제출</label><label><input type="radio" name="g_type" value="학교·기관에 발송(안내·협조)">기관에 발송</label></div></div>
+      <div class="row"><div class="lab"><b>관련 근거</b><p>받은 공문 번호·날짜</p></div><div><input type="text" name="g_basis" placeholder="예: ○○교육지원청-5678(2027. 3. 2.)"></div></div>
+      <div class="row stack"><div class="lab"><b>요지</b><p>무엇을 알리거나 요청하는지</p></div>
+        <div><textarea name="g_body" rows="3" placeholder="예: 제5회 대의원회 개최 계획을 보고하고 협조를 요청함"></textarea></div></div>
+      <div class="row"><div class="lab"><b>기한</b></div><div><input type="text" name="g_due" placeholder="예: 2027. 3. 20.(금)까지 제출"></div></div>
+      <div class="row"><div class="lab"><b>붙임</b></div><div><input type="text" name="g_att" placeholder="예: 개최 계획 1부, 참석자 명단 1부"></div></div>
+    </div>
+    <div class="rows kgrp" data-kind="회의록" hidden>
+      <div class="row"><div class="lab"><b>회의 이름·회차</b></div><div><input type="text" name="m_name" placeholder="예: 제2회 대의원회의"></div></div>
+      <div class="row stack"><div class="lab"><b>안건</b><p>한 줄에 하나</p></div><div><textarea name="m_items" rows="3" placeholder="1학기 학급 회의 결과 공유&#10;체육대회 운영 방안"></textarea></div></div>
+      <div class="row stack"><div class="lab"><b>회의 메모</b><p>받아 적은 메모를 그대로 붙여 넣으세요</p></div><div><textarea name="memo" rows="5"></textarea></div></div>
+      <div class="row"><div class="lab"><b>결정 사항</b></div><div><input type="text" name="m_dec" placeholder="비우면 메모에서 정리합니다"></div></div>
     </div>
   </div>
 
   <!-- 4 -->
-  <div class="step" data-short="분량">
-    <div class="st-head"><small>4단계 <em class="opt">선택 · 그대로 두면 내용에 맞게</em></small><h2>분량과 바탕 문서</h2></div>
+  <div class="step" data-short="분량·양식">
+    <div class="st-head"><small>4단계 <em class="opt">선택 · 그대로 두면 알아서</em></small><h2>분량, 내용의 양, 양식</h2></div>
     <div class="rows">
-      <div class="row stack"><div class="lab"><b>쪽수</b></div>
-        <div class="choices"><label><input type="radio" name="pages" value="" checked>내용에 맞게</label><label><input type="radio" name="pages" value="1">1쪽</label><label><input type="radio" name="pages" value="2">2쪽</label><label><input type="radio" name="pages" value="3">3쪽</label></div></div>
-      <div class="row stack"><div class="lab"><b>바탕 문서</b><p>학교 양식을 살리려면 지난 문서를 고치는 편이 가장 좋습니다</p></div>
-        <div class="choices"><label><input type="radio" name="base" value="find" checked>폴더에서 찾아 줘</label><label><input type="radio" name="base" value="template">기본 양식으로</label></div></div>
+      <div class="row stack"><div class="lab"><b>쪽수</b><p>정하면 그 쪽수에 맞춥니다(고정 사항)</p></div><div class="choices"><label><input type="radio" name="pages" value="" checked>내용에 맞게</label><label><input type="radio" name="pages" value="1">1쪽</label><label><input type="radio" name="pages" value="2">2쪽</label><label><input type="radio" name="pages" value="3">3쪽</label><label><input type="radio" name="pages" value="4~5">4~5쪽</label><label><input type="radio" name="pages" value="6~8">6~8쪽</label><label><input type="radio" name="pages" value="9~10">9~10쪽</label></div></div>
+      <div class="row stack"><div class="lab"><b>내용의 양</b><p>풍부하게: 결재 서류에 맞게 보강하고 노란색으로 보여 줍니다(날짜·금액·이름은 지어내지 않음)</p></div><div class="choices"><label><input type="radio" name="rich" value="full" checked>풍부하게 <small>(추천)</small></label><label><input type="radio" name="rich" value="mid">보통</label><label><input type="radio" name="rich" value="core">내가 준 것만</label></div></div>
+      <div class="row stack"><div class="lab"><b>양식</b><p>이 모양으로 만듭니다. 학교 양식을 살리려면 지난 문서나 받은 양식을 고르세요</p></div>
+        <div class="choices" id="baseChoices"></div></div>
     </div>
   </div>
 
@@ -587,10 +621,15 @@ form.addEventListener('change', e => {
   }
 });
 function syncKind() {
-  $('#budgetRow').hidden = kind !== '계획안';
+  document.querySelectorAll('.kgrp').forEach(g => g.hidden = g.dataset.kind !== kind);
   $('#whoLab').textContent = kind === '회의록' ? '참석자' : '대상';
-  $('#memoLab').textContent = kind === '회의록' ? '회의 메모' : kind === '공문' ? '전달할 내용' : kind === '가정통신문' ? '안내할 내용' : '내용 메모';
-  $('#memoHelp').textContent = kind === '회의록' ? '받아 적은 메모를 그대로 붙여 넣으세요' : kind === '가정통신문' ? '학부모님이 할 일과 기한(설문·동의서 등)' : kind === '공문' ? '무엇을 알리거나 요청하는지, 관련 공문 번호' : '하고 싶은 활동, 역할 분담 등 생각나는 대로';
+}
+function baseChoices() {   // 폴더의 한글 파일을 양식 후보로
+  const box = $('#baseChoices'); if (!box) return;
+  const cur = val('base') || 'find';
+  const hw = files.filter(f => /\.hwpx?$/i.test(f)).slice(0, 12);
+  const opts = [['find', '폴더에서 알아서 골라 줘'], ...hw.map(f => ['file:' + f, f]), ['mine', '등록해 둔 내 양식'], ['template', '기본 양식']];
+  box.innerHTML = opts.map(([v, t]) => `<label><input type="radio" name="base" value="${esc(v)}"${v === cur ? ' checked' : ''}>${esc(t)}</label>`).join('');
 }
 
 // ---- 단계 ----
@@ -691,6 +730,7 @@ function showFiles() {
   const n = files.filter(f => !f.endsWith('/')).length, hw = files.filter(f => /\.hwpx?$/i.test(f)).length;
   $('#dropSub').textContent = n ? `파일 ${n}개 연결됨${hw ? ` · 한글 문서 ${hw}개` : ''} · 무엇을 참고할지는 Claude가 정합니다` : '빈 폴더 · 기본 양식으로 시작합니다';
   $('#pick').textContent = '다른 폴더';
+  baseChoices();
   check();
 }
 
@@ -703,17 +743,25 @@ function when() {
   if (t1) s += ` ${t1}` + (t2 ? `~${t2}` : '');
   return s;
 }
+const RICH_TXT = { full: '풍부하게(결재 서류에 맞게 보강, 보강한 문단은 노란 제안으로 표시)', mid: '보통(꼭 필요한 항목만 조금 보강)', core: '내가 준 것만(보강하지 않음)' };
+function baseTxt() {
+  const b = val('base') || 'find';
+  if (b.startsWith('file:')) return `폴더의 「${b.slice(5)}」 양식 모양으로`;
+  return { find: '폴더에서 알맞은 것을 골라 줘(없으면 기본 양식)', mine: '내 양식 보관함에 등록해 둔 양식(목록을 보여 주고 고르게 해 줘)', template: '기본 양식' }[b];
+}
 function facts() {
-  if (mode === 'quick') return [['만들 문서', kind], ['설명', val('brief')]];
+  if (mode === 'quick') return [['만들 문서', kind], ['설명', val('brief')], ['쪽수', val('qpages') ? val('qpages') + '쪽' : '내용에 맞게'], ['내용의 양', RICH_TXT[val('qrich') || 'full']]];
   const who = kind === '회의록' ? '참석자' : '대상';
-  const f = [['만들 문서', kind], ['제목', val('title')], ['학교·부서', val('org')], ['일시', when()], ['장소', val('place')], [who, val('who')],
-    [$('#memoLab').textContent, val('memo')]];
-  if (kind === '계획안') f.push(['예산', val('budget')]);
-  f.push(['쪽수', val('pages') ? val('pages') + '쪽' : '내용에 맞게'], ['바탕 문서', val('base') === 'template' ? '기본 양식' : '폴더에서 찾기']);
+  const f = [['만들 문서', kind], ['제목', val('title')], ['학교·부서', val('org')], ['일시', when()], ['장소', val('place')], [who, val('who')]];
+  if (kind === '계획안') f.push(['목적·배경', val('p_goal')], ['주요 활동', val('p_acts')], ['추진 일정', val('p_sched')], ['역할 분담', val('p_roles')], ['예산', val('budget')], ['기대 효과', val('p_effect')], ['관련 근거', val('p_basis')]);
+  if (kind === '가정통신문') f.push(['안내할 내용', val('h_body')], ['학부모님이 할 일', val('h_todo')], ['회신', val('h_reply') || '필요 없음'], ['준비물·유의 사항', val('h_note')], ['문의', val('h_ask')], ['발행일', fmtDate(val('h_date'))]);
+  if (kind === '공문') f.push(['문서 성격', val('g_type')], ['관련 근거', val('g_basis')], ['요지', val('g_body')], ['기한', val('g_due')], ['붙임', val('g_att')]);
+  if (kind === '회의록') f.push(['회의 이름·회차', val('m_name')], ['안건', val('m_items')], ['회의 메모', val('memo')], ['결정 사항', val('m_dec')]);
+  f.push(['쪽수', val('pages') ? val('pages') + '쪽' : '내용에 맞게'], ['내용의 양', RICH_TXT[val('rich') || 'full']], ['양식', baseTxt()]);
   return f;
 }
 function renderReview() {
-  $('#review').innerHTML = [['자료 폴더', dirName], ...facts()].map(([k, v]) => `<dt>${esc(k)}</dt><dd${v ? '' : ' class="empty"'}>${v ? esc(v) : '비움 · Claude가 물어봅니다'}</dd>`).join('');
+  $('#review').innerHTML = [['자료 폴더', dirName], ...facts()].map(([k, v]) => `<dt>${esc(k)}</dt><dd${v ? '' : ' class="empty"'}>${v ? esc(v) : '비움 · 시안의 「확인할 것」에서 묻거나 Claude가 제안합니다'}</dd>`).join('');
 }
 const PLUGIN_VERSION = '0.5.0';   // 검증한 버전으로만 올린다(GitHub 태그 v0.5.0)
 function buildPrompt() {
@@ -737,20 +785,21 @@ function buildPrompt() {
   const f = facts().filter(([k]) => k !== '만들 문서');
   const filled = f.filter(([, v]) => v), empty = f.filter(([, v]) => !v).map(([k]) => k);
   filled.forEach(([k, v]) => L.push(`- ${k}: ${v.includes('\n') ? '\n' + v.split('\n').map(s => '  ' + s).join('\n') : v}`));
-  if (empty.length) L.push(`- 비워 둔 것: ${empty.join(', ')} → 물어봐 줘`);
+  if (empty.length) L.push(`- 비워 둔 것: ${empty.join(', ')} → 꼭 필요한 것만 시안의 「확인할 것」으로 물어봐 줘(목적·기대 효과처럼 일반 내용은 제안으로 채워도 돼)`);
   L.push('');
   L.push('[진행 방식]');
-  L.push('1. 질문: 이 문서에 꼭 필요한 항목이 다 채워질 때까지 한 번에 2~3개씩 끝까지 물어봐 줘. 폴더에서 찾은 값은 확인만 받아 줘. 날짜·금액·인원·이름은 지어내지 말고, 내가 「알아서」라고 한 것만 제안으로 넣고 표시해 줘.');
-  L.push('2. 시안: 다 모이면 번호가 붙은 HTML 시안을 브라우저에 띄우고 내 피드백을 기다려 줘. 시안은 빠른 미리보기라 실제 한글 조판(글꼴·줄바꿈·쪽수)과 다를 수 있다는 점도 같이 말해 줘.');
-  L.push('3. 수정: 시안에서 보낸 피드백대로 고쳐 시안 v2, v3…을 다시 띄우고, 바꾼 곳을 번호별로 알려 줘.');
-  L.push('4. 확정: 내가 「이대로 확정」을 누르면 학교 양식으로 HWPX를 만들고 한글에서 쪽수·표 모양을 확인해 줘. 파일 이름 끝에 _1.0을 붙이고 원본 파일은 건드리지 마.');
+  L.push('1. 양식: 내가 고른 양식(없으면 폴더 자료 중 알맞은 것, 그것도 없으면 기본 양식)의 사본으로 작업본을 만들어 줘. 원본 파일은 건드리지 마.');
+  L.push('2. 질문: 채팅으로는 시작에 꼭 필요한 것만 묻고, 나머지 모르는 값은 시안 화면의 「확인할 것」 칸으로 넘겨 줘(추천 답 포함, 근거 없는 날짜·금액·이름은 추천하지 말고 ○○로).');
+  L.push('3. 내용: 위 「내용의 양」대로 써 줘. 보강한 문단은 노란 「제안」으로 표시해 줘. 내가 적은 쪽수와 날짜·장소는 고정 사항으로 적어 두고 지켜 줘.');
+  L.push('4. 시안: 실제 한글 모습 그대로의 검토 화면을 띄우고, 내가 보낸 의견·직접 수정·확인할 것 답을 반영해 다음 판을 띄워 줘. 바꾼 곳은 짧게 알려 줘.');
+  L.push('5. 확정: 「확정」을 누르면 쪽 다듬기와 자동 검사(양식 흔적·편람 표기·요일·금액·파일 속성)를 하고, 파일 이름 끝에 _1.0을 붙여 이 폴더에 한글 파일 하나로 저장해 줘.');
   return L.join('\n');
 }
 function finish() {
   $('#prompt').textContent = buildPrompt();
   document.querySelectorAll('.dn').forEach(x => x.textContent = `「${dirName}」`);
   const title = (mode === 'full' && val('title')) || `○○ ${kind}`;
-  $('#tree').textContent = `${dirName}/\n├─ (원래 있던 자료)\n├─ 요청.md            ← 처음 설치할 때만\n├─ 시안/\n│  ├─ 내용.json\n│  ├─ 시안_v1.html · 피드백_v1.json\n│  └─ 시안_v2.html …\n└─ ${title}_1.0.hwpx   ← 확정한 뒤`;
+  $('#tree').textContent = `${dirName}/\n├─ (원래 있던 자료)\n├─ 요청.md            ← 처음 설치할 때만\n├─ 시안/\n│  ├─ 작업본.hwpx      ← 시안(양식 사본)\n│  ├─ 고정.json · 질문.json\n│  └─ 피드백_v1.json …\n└─ ${title}_1.0.hwpx   ← 확정한 뒤`;
   form.hidden = true; $('#done').hidden = false; scrollTo({ top: 0 });
 }
 $('#copyBtn').onclick = async () => {
@@ -766,7 +815,7 @@ $('#backBtn').onclick = () => { $('#done').hidden = true; form.hidden = false; g
 
 // ---- 시작 ----
 form.elements.org.value = store.get('org');
-syncKind();
+syncKind(); baseChoices();
 setMode(null);
 })();
 </script>
