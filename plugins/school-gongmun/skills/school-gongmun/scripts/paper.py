@@ -1187,7 +1187,7 @@ def check(paras, fixed):
     year = max(set(years), key=years.count) if years else None
     for p in paras:
         tx = p["text"]
-        unfilled += len(re.findall(r"○+", tx))
+        unfilled += len(re.findall(r"○{2,}", tx))   # 글머리 ○ 하나는 빈칸이 아니다
         for m in full.finditer(tx):
             try:
                 real = DAYS[datetime.date(int(m[1]), int(m[2]), int(m[3])).weekday()]
@@ -1488,6 +1488,11 @@ def cmd_serve(path, open_browser=True, timeout_min=180):
     _, _, paras = model(ses.path)
     by = {p["pid"]: p for p in paras}
     rowno = {r["pid"]: r for r in st["rows"]}
+    # 의견이 글자열만 오거나(["…"]) pid가 없어도 죽지 않게: 전체 의견으로 받는다
+    got["comments"] = [c if isinstance(c, dict) else {"pid": None, "text": str(c)} for c in got.get("comments", []) or []]
+    for c in got["comments"]:
+        c.setdefault("pid", None)
+        c.setdefault("text", "")
     locks = ses.locks()
     for txt in got.get("lock", []):
         if txt not in locks:
