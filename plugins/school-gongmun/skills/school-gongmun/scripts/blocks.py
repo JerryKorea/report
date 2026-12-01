@@ -156,12 +156,16 @@ class HeaderEdit:
         m = re.search(r'<hh:charPr id="%s"[ >].*?</hh:charPr>' % cp, self._all(), re.S)
         return bool(m and "<hh:bold" in m.group())
 
-    def char_variant(self, cp, pt=None, bold=None):
-        """글자 모양을 복제해 크기·굵기만 바꾼다."""
-        key = ("c", cp, pt, bold)
+    def char_color(self, cp):
+        m = re.search(r'<hh:charPr id="%s"[ >][^>]*?textColor="(#[0-9A-Fa-f]{6})"' % cp, self._all())
+        return m.group(1).upper() if m else None
+
+    def char_variant(self, cp, pt=None, bold=None, color=None):
+        """글자 모양을 복제해 크기·굵기(·글자색)만 바꾼다."""
+        key = ("c", cp, pt, bold, color)
         if key in self.made:
             return self.made[key]
-        if (pt is None or abs(self.char_pt(cp) - pt) < 0.05) and (bold is None or self.char_bold(cp) == bold):
+        if (pt is None or abs(self.char_pt(cp) - pt) < 0.05) and (bold is None or self.char_bold(cp) == bold)                 and (color is None or self.char_color(cp) == color.upper()):
             return cp
         m = re.search(r'<hh:charPr id="%s"[ >].*?</hh:charPr>' % cp, self._all(), re.S)
         if not m:
@@ -172,6 +176,8 @@ class HeaderEdit:
         x = re.sub(r'<hh:charPr id="\d+"', f'<hh:charPr id="{self.cnext}"', m.group(), count=1)
         if pt is not None:
             x = re.sub(r'(<hh:charPr id="\d+" height=")\d+"', lambda g: f'{g.group(1)}{int(round(pt * 100))}"', x, count=1)
+        if color is not None:
+            x = re.sub(r'textColor="#[0-9A-Fa-f]{6}"', f'textColor="{color}"', x, count=1)
         if bold is False:
             x = re.sub(r"<hh:bold/>", "", x)
         elif bold and "<hh:bold" not in x:

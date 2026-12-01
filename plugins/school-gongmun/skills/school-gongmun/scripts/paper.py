@@ -276,9 +276,26 @@ def _strip_links(seg):
     return seg
 
 
+def _plain_color(seg, hedit):
+    """표 칸 글을 새 글로 바꿨을 때, 옛 글의 강조 글자색(빨강·파랑 등)이 새 글에 묻어 가지 않게 검정으로.
+    밝은 글자색(어두운 칸 바탕의 흰 글자 등)은 그대로 둔다."""
+    def dark(c):
+        r, g, b = int(c[1:3], 16), int(c[3:5], 16), int(c[5:7], 16)
+        return (0.299 * r + 0.587 * g + 0.114 * b) / 255 < 0.6
+    def fix(m):
+        cp = m.group(1)
+        col = hedit.char_color(cp)
+        if col and col != "#000000" and dark(col):
+            return f'charPrIDRef="{hedit.char_variant(cp, color="#000000")}"'
+        return m.group()
+    return re.sub(r'(?<=<hp:run )charPrIDRef="(\d+)"', fix, seg)
+
+
 def set_texts(path, changes, out=None):
     """changes: {pid: 새 글}. 같은 section 안에서는 뒤쪽부터 바꿔 위치가 어긋나지 않게 한다."""
+    import blocks
     infos, data, paras = model(path)
+    hedit = blocks.HeaderEdit(data["Contents/header.xml"].decode("utf-8"))
     by = {p["pid"]: p for p in paras}
     missing = [k for k in changes if k not in by]
     for n in hx.sections(data):
@@ -293,8 +310,12 @@ def set_texts(path, changes, out=None):
             else:
                 seg2 = _set_in_section(seg, q, new)
             seg2 = _strip_links(seg2)   # 양식의 옛 누리집 주소(하이퍼링크)가 새 글에 남지 않게
+            old_t, new_t = NORM.sub("", p["text"]), NORM.sub("", new)
+            if p["table"] and new_t and new_t != old_t:   # 칸 글이 바뀌면 그 칸의 강조색(빨강 등)은 뜻을 잃는다
+                seg2 = _plain_color(seg2, hedit)
             t = t[:p["start"]] + seg2 + t[p["end"]:]
         data[n] = t.encode("utf-8")
+    data["Contents/header.xml"] = hedit.result().encode("utf-8")
     strip_lineseg(data)
     hx.save(out or path, infos, data)
     return missing
@@ -487,8 +508,10 @@ def cmd_col(path, pid, op, before=False):
     else:
         at = c0 if before else c0 + 1
         neww = widths[:at] + [widths[c0]] + widths[at:]
-    s = total / sum(neww)
-    neww = [max(1, int(round(w * s))) for w in neww]
+    fixed0 = 0 if c0 == 0 else neww[0]   # 첫 열(항목 이름 열)은 너비를 그대로 두고 나머지 열에서 맞춘다
+    rest = sum(neww) - fixed0
+    s = (total - fixed0) / rest if rest else 1
+    neww = ([fixed0] if fixed0 else []) + [max(1, int(round(w * s))) for w in neww[(1 if fixed0 else 0):]]
     neww[-1] += total - sum(neww)
     out_rows = []
     for r, cells in zip(rows_xml, rows_cells):
