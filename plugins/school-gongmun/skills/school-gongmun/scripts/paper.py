@@ -46,6 +46,9 @@ Claude는 작업본의 문단을 아래 명령으로 고치고, `serve`로 검�
         그 칸이 든 표 행을 지운다.
     python paper.py valign <작업본.hwpx> <칸 안 pid> [top|center|bottom]
         그 표 칸의 글 세로 정렬. 행 높이가 고정된 양식 칸(회의록 「회의내용」 등)에 글이 적어 위아래가 비면 top으로 위에 붙인다.
+    python paper.py suggest <작업본.hwpx> <pid> [<pid> …] [--off]
+        사용자가 주지 않은 내용을 보강해 넣은 문단을 「제안」으로 표시한다(검토 화면에서 노란 바탕·「제안」).
+        사용자가 고치면 표시가 저절로 빠지고, 지우라면 delete로 지운다. 한글 파일에는 아무 표시도 남지 않는다.
     python paper.py verify <작업본.hwpx> [--base 바탕.hwpx]
         확정 전 자동 검사: 고정 사항 값이 다 들어갔는지, 양식(바탕 문서)의 옛 날짜·전화·주소·금액·기관명·문장이
         그대로 남았는지, 공문 표기(날짜 띄어쓰기·시간·금액 쉼표·금액 한글 병기·「끝.」)·요일.
@@ -1216,6 +1219,7 @@ def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
     try:
         info, pages, splits, orphans = apply()
         base_lines = {k: v["lines"] for k, v in info.items()}
+        pages0 = pages   # 손대기 전 쪽수(다듬기가 쪽수를 늘리지 않았는지 볼 기준)
         todo = {pid: v for pid, v in info.items() if v["lines"] >= 2 and v["tail"] <= SHORT_TAIL}
         for _ in range(4):
             if not todo:
@@ -1289,13 +1293,27 @@ def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
                 else:
                     floated = n_
             os.remove(keep_)
+        # 「다음 문단과 함께」 묶음이 길게 이어져 내용이 통째로 밀리면 쪽이 늘 수 있다: 그러면 묶음을 되돌린다
+        dropped_keep = []
+        if pages > pages0 and keep_next:
+            dropped_keep = sorted(keep_next)
+            keep_next.clear()
+            info, pages, splits, orphans = apply()
         # 쪽수 맞추기 1: 줄간격·문단 간격을 같은 비율로(최대 약 18%)
         if target_pages and pages > target_pages:
+            best = (pages, 1.0)
             for s_ in (0.95, 0.9, 0.86, 0.82):
                 scale = s_
                 info, pages, splits, orphans = apply()
+                if pages < best[0]:
+                    best = (pages, s_)
                 if pages <= target_pages:
                     break
+            if pages > best[0] or (pages > target_pages and best[1] != scale):
+                # 목표에 못 닿았으면 쪽수가 가장 적었던(같으면 덜 줄인) 비율로 되돌린다.
+                # 줄간격을 줄이다 큰 묶음이 다음 쪽으로 밀려 오히려 쪽이 늘 수 있다.
+                scale = best[1]
+                info, pages, splits, orphans = apply()
         # 쪽수가 모자라면: 줄간격·문단 간격을 같은 비율로 늘려(최대 15%) 목표 쪽수에 닿는지 본다.
         # 닿지 않으면 원래대로 두고 보고만 한다(빈 쪽 나눔으로 채우지 않는다).
         under = None
@@ -1339,6 +1357,7 @@ def cmd_fit(path, target_pages=None, shrink=False, report_only=False):
             "word_splits": splits, "orphan_headings": orphans, "kept_with_next": sorted(keep_next), "page_breaks": breaks,
             "underfill": under,
             "split_tables": floated,
+            "dropped_keep": dropped_keep,
             "page_fill": fill,
             "sparse_pages": [{"page": n, "note": "이 쪽 아래가 35% 넘게 비었습니다(keep·쪽 나눔으로 다음 내용이 통째로 넘어감). keep 묶음을 줄이거나 표 행 높이를 낮추세요."} for n in sparse],
             "last_page_fill": fill[-1] if fill else None,
@@ -1449,6 +1468,30 @@ def cmd_verify(path, base=None):
     return {"ok": ok, "missing_fixed": missing, "leftover_values": (left or {}).get("ident", []),
             "leftover_lines": (left or {}).get("lines", [])[:30], "format": fmt, "weekday": weekday,
             "unfilled": unfilled, "file_info": meta_left, "note": " ".join(note)}
+
+
+def _sugg_path(path):
+    return os.path.join(os.path.dirname(os.path.abspath(path)), ".기록", "제안.json")
+
+
+def load_suggestions(path):
+    sp = _sugg_path(path)
+    return json.load(open(sp, encoding="utf-8")) if os.path.exists(sp) else []
+
+
+def cmd_suggest(path, pids, on=True):
+    """사용자가 주지 않은 내용을 Claude가 보강해 넣은 문단을 「제안」으로 표시(검토 화면에서 노란색). 글이 바뀌면 표시는 저절로 빠진다."""
+    _, _, paras = model(path)
+    by = {p["pid"]: p["text"] for p in paras}
+    cur = load_suggestions(path)
+    texts = [by[x] for x in pids if x in by and NORM.sub("", by[x])]
+    if on:
+        cur += [t for t in texts if t not in cur]
+    else:
+        cur = [t for t in cur if t not in texts]
+    os.makedirs(os.path.dirname(_sugg_path(path)), exist_ok=True)
+    json.dump(cur, open(_sugg_path(path), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    return {"ok": True, "suggested": len(cur), "missing": [x for x in pids if x not in by]}
 
 
 def _lock_items(raw):
@@ -1563,12 +1606,14 @@ class Session:
         elif m and pages < int(m.group()):
             warnings.append(f"고정 사항 쪽수 {m.group()}쪽인데 지금 {pages}쪽입니다(내용이 모자랍니다. 보강할지 정해 주세요)")
         locks = set(self.locks())
+        sugg = {NORM.sub("", x) for x in load_suggestions(self.path)}
         rows, no = [], 0
         for p in paras:
             if not NORM.sub("", p["text"]):
                 continue
             no += 1
-            st = "lock" if p["text"] in locks else ("chg" if p["text"] in changed_texts else "")
+            st = "lock" if p["text"] in locks else ("sug" if NORM.sub("", p["text"]) in sugg
+                                                      else ("chg" if p["text"] in changed_texts else ""))
             rows.append({"pid": p["pid"], "no": no, "page": line_page.get(p["pid"], "-"), "table": p["table"],
                          "text": p["text"], "st": st, "shown": p["pid"] in line_page})
         key = re.compile(r"계획|안내|알림|개최|회의|협의|보고|결과|신청|협조|운영|통신|공고|공문")
@@ -1576,7 +1621,7 @@ class Session:
                       and not re.search(r"[가-힣] [가-힣] [가-힣] [가-힣]", r["text"])), None) \
             or next((r["text"].strip() for r in rows if len(r["text"].strip()) > 4), os.path.basename(self.path))
         return {"version": version, "view": view, "pages": pages, "rows": rows, "fixed": fixed, "locks": sorted(locks),
-                "warnings": extra_warn + warnings, "unfilled": unfilled, "nchg": sum(1 for r in rows if r["st"] == "chg"),
+                "warnings": extra_warn + warnings, "unfilled": unfilled, "nchg": sum(1 for r in rows if r["st"] == "chg"), "nsug": sum(1 for r in rows if r["st"] == "sug"),
                 "title": title[:60], "folder": os.path.basename(os.path.dirname(self.dir)) or os.path.basename(self.dir)}
 
     def apply_edit(self, pid, text):
@@ -1749,6 +1794,8 @@ def main():
     elif cmd == "valign":
         v = set_valign(path, a[2], a[3] if len(a) > 3 else "top")
         res = {"ok": bool(v), "pid": a[2], "vertAlign": v, "note": "" if v else "표 칸 안 문단 pid와 top·center·bottom을 주세요"}
+    elif cmd == "suggest":
+        res = cmd_suggest(path, [x for x in a[2:] if re.fullmatch(r"p\d+", x)], "--off" not in a)
     elif cmd == "verify":
         res = cmd_verify(path, a[a.index("--base") + 1] if "--base" in a else None)
     elif cmd == "keep":

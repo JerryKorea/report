@@ -2,7 +2,7 @@
 <html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>시안 검토 v__VER__ · __TITLE__</title>
 <style>
-:root{--blue:#2f6fe8;--blue2:#2f74e9;--navy:#27365a;--green:#1f9d55;--line:#d5dae2;--line2:#e7eaef;--th:#f1f3f6;--sel:rgba(47,111,232,.16);--hov:rgba(47,111,232,.08);--lock:rgba(90,107,134,.14);--chg:rgba(31,157,85,.12)}
+:root{--blue:#2f6fe8;--blue2:#2f74e9;--navy:#27365a;--green:#1f9d55;--line:#d5dae2;--line2:#e7eaef;--th:#f1f3f6;--sel:rgba(47,111,232,.16);--hov:rgba(47,111,232,.08);--lock:rgba(90,107,134,.14);--chg:rgba(31,157,85,.12);--sug:rgba(234,179,8,.22)}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{font:12.5px/1.5 "Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",sans-serif;color:#222;background:#fff;display:flex;flex-direction:column}
@@ -51,7 +51,7 @@ button{cursor:pointer}
 .hit{position:absolute;border-radius:2px;cursor:pointer}
 .hit.hov{background:var(--hov)}
 .hit.lock{background:var(--lock)}
-.hit.chg{background:var(--chg)}
+.hit.chg{background:var(--chg)}.hit.sug{background:var(--sug)}
 .hit.sel{background:var(--sel);box-shadow:0 0 0 1px rgba(47,111,232,.45)}
 .hit.has::after{content:"";position:absolute;right:-7px;top:2px;width:5px;height:5px;border-radius:50%;background:#e8590c}
 .pgno{position:absolute;right:8px;bottom:6px;font-size:11px;color:#aaa}
@@ -91,7 +91,7 @@ button{cursor:pointer}
 .grid textarea{display:block;width:100%;height:44px;border:1px solid #c9d0db;border-radius:3px;padding:5px 8px;resize:vertical;background:#fff;line-height:1.45}
 .grid textarea.filled{border-color:#8fb1ee;background:#f7faff}
 .grid input[type=checkbox]{width:14px;height:14px;accent-color:var(--blue2)}
-.st{font-weight:700}.st.lock{color:#4b5b75}.st.chg{color:#15803d}.st.none{color:#b0b6c0;font-weight:400}
+.st{font-weight:700}.st.lock{color:#4b5b75}.st.chg{color:#15803d}.st.sug{color:#a16207}.st.none{color:#b0b6c0;font-weight:400}
 .foot{flex:none;margin:8px 20px 12px;padding:8px 14px;background:#f4f5f7;border-radius:4px;color:#444;display:flex;gap:18px}
 .modal{position:fixed;inset:0;background:rgba(20,24,32,.4);display:none;place-items:center;z-index:9}
 .modal>div{background:#fff;border-radius:6px;width:440px;padding:18px 20px;box-shadow:0 10px 30px rgba(0,0,0,.2)}
@@ -109,6 +109,7 @@ button{cursor:pointer}
   <label>쪽수<span class="v"><b class="bl" id="cPages"></b>&nbsp;쪽</span></label>
   <label>빈칸(○○)<span class="v"><b class="r" id="cUnfilled"></b>&nbsp;곳</span></label>
   <label>지난 판 대비 변경<span class="v" id="cChg"></span></label>
+  <label title="요청에 없던 내용을 Claude가 보강한 문단(노란 바탕). 필요 없으면 의견에 「빼 줘」라고 적어 주세요">Claude 제안<span class="v"><b id="cSug">0</b>&nbsp;문단</span></label>
   <label>마감<span class="v"><b class="bl" id="cLock">0</b>&nbsp;문단</span></label>
   <label>상태<span class="v" id="cState">검토중</span></label>
 </div>
@@ -178,6 +179,7 @@ function drawPages(){
 function paintHits(){
   $$('.hit').forEach(h => { const pid = h.dataset.pid, r = rowOf(pid);
     h.classList.toggle('lock', isLocked(pid)); h.classList.toggle('chg', !!r && r.st === 'chg' && !isLocked(pid));
+    h.classList.toggle('sug', !!r && r.st === 'sug' && !isLocked(pid));
     h.classList.toggle('sel', S.sel === pid); h.classList.toggle('has', !!(S.comments[pid] || '').trim()); });
 }
 $('#pages').addEventListener('mouseover', e => { const h = e.target.closest('.hit'); $$('.hit.hov').forEach(x => x.classList.remove('hov')); if (h) $$(`.hit[data-pid="${h.dataset.pid}"]`).forEach(x => x.classList.add('hov')); });
@@ -186,7 +188,7 @@ $('#pages').addEventListener('click', e => { const h = e.target.closest('.hit');
 $('#pages').addEventListener('dblclick', e => { const h = e.target.closest('.hit'); if (h) openEditor(h.dataset.pid); });
 
 // ---------- 목록 ----------
-function status(r){ if (isLocked(r.pid)) return ['lock', '마감']; if (r.st === 'chg') return ['chg', '변경']; return ['none', '-']; }
+function status(r){ if (isLocked(r.pid)) return ['lock', '마감']; if (r.st === 'sug') return ['sug', '제안']; if (r.st === 'chg') return ['chg', '변경']; return ['none', '-']; }
 function paintRows(){
   $('#rows').innerHTML = ST.rows.map(r => { const [c, s] = status(r), v = S.comments[r.pid] || '';
     return `<tr data-pid="${r.pid}" class="${S.sel === r.pid ? 'sel' : ''}"><td><input type="checkbox" data-ck="${r.pid}"${S.checked.has(r.pid) ? ' checked' : ''}></td><td>${r.no}</td><td>${r.page}</td><td>${r.table ? '표' : '문단'}</td>
@@ -306,7 +308,7 @@ $('#confirmBtn').onclick = () => { const p = payload('confirm'); dialog('확정�
 function paintWarn(){ const w = $('#warn'); w.hidden = !ST.warnings.length; w.innerHTML = '<b>확인할 점</b> · ' + ST.warnings.map(esc).join(' · '); }
 function render(){
   $('#cTitle').textContent = ST.title; $('#cTitle').title = ST.title; $('#cVer').textContent = 'v' + ST.version; $('#cPages').textContent = ST.pages;
-  $('#cUnfilled').textContent = ST.unfilled; $('#cChg').textContent = ST.nchg + ' 문단'; paintWarn(); drawPages(); paintRows();
+  $('#cUnfilled').textContent = ST.unfilled; $('#cChg').textContent = ST.nchg + ' 문단'; $('#cSug').textContent = ST.nsug || 0; paintWarn(); drawPages(); paintRows();
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeEditor(); });
 load(); paintFixed(); render(); ghost(); counts();

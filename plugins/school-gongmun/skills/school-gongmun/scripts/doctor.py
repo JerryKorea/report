@@ -51,6 +51,27 @@ def check_hangul_registered():
         return item("한컴오피스 한글", False, str(e)[:120], "한글 설치 상태를 확인하세요.")
 
 
+def check_security_module():
+    """한글 자동화 보안 모듈이 등록돼 있는지 확인만 한다(등록은 하지 않는다).
+    없으면 한글이 문서를 열 때마다 「접근 허용」 창을 띄울 수 있다."""
+    if os.name != "nt":
+        return item("한글 자동화 보안 모듈", True, "Windows가 아니라 해당 없음")
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\HNC\HwpAutomation\Modules") as k:
+            path, _ = winreg.QueryValueEx(k, "FilePathCheckerModule")
+        if os.path.exists(path):
+            return item("한글 자동화 보안 모듈", True, "등록돼 있음")
+    except OSError:
+        pass
+    # 확인만 하고 실패로 치지는 않는다(창에서 허용을 누르면 진행되므로)
+    return {"name": "한글 자동화 보안 모듈", "ok": True, "warn": True,
+            "detail": "등록 안 됨: 한글이 문서를 열 때 「접근 허용」 창을 띄울 수 있음",
+            "fix": ("쪽 그림을 만들 때 한글 창이나 「접근 허용」 창이 뜨면 사용자가 허용을 누르면 됩니다. "
+                    "창이 매번 뜨는 것이 번거로우면 한컴이 배포하는 자동화 보안 모듈을 사용자가 직접 설치할 수 있습니다"
+                    "(한컴 개발자 사이트 안내). 이 스킬은 보안 설정을 대신 바꾸지 않습니다.")}
+
+
 def check_kordoc():
     kd = shutil.which("kordoc")
     if kd:
@@ -143,6 +164,7 @@ def main():
              check_module("win32com.client", "pywin32", "한글 자동화(쪽 그림·쪽수·쪽 다듬기)"),
              check_module("fitz", "pymupdf", "PDF를 쪽 그림으로"),
              check_hangul_registered(),
+             check_security_module(),
              check_kordoc(),
              check_library(a[a.index("--folder") + 1] if "--folder" in a else None)]
     full = "--full" in a
