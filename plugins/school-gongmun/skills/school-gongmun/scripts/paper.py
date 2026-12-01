@@ -725,42 +725,115 @@ def hangul_available():
         return False
 
 
+class _HangulSession:
+    """한글 프로그램 하나를 켜 둔 채 이 파이썬 프로세스가 끝날 때까지 다시 쓴다.
+
+    한글은 자동화로 파일을 열 때 「접근 허용」 창을 띄울 수 있고, 그 허용은 켜져 있는 한글 하나에만 남는다.
+    쪽 그림을 그릴 때마다 한글을 새로 켜면(쪽 다듬기 한 번에 10~20번) 그때마다 창이 다시 뜬다.
+    그래서 한글을 다루는 일은 모두 전용 스레드 하나(COM 개체는 만든 스레드에서만 쓸 수 있다)에 맡긴다.
+    검토 화면(serve)은 요청마다 다른 스레드에서 부르지만 실제 한글 호출은 이 스레드에서만 한다."""
+
+    def __init__(self):
+        import queue
+        import threading
+        self.jobs = queue.Queue()
+        self.thread = None
+        self.guard = threading.Lock()
+
+    def _start(self, hwp_factory):
+        hwp = hwp_factory()
+        try:
+            hwp.XHwpWindows.Item(0).Visible = False
+        except Exception:
+            pass
+        try:   # 사용자가 한컴 공식 보안 모듈을 직접 등록해 두었으면 그것을 쓴다(없으면 아무 일도 하지 않음)
+            hwp.RegisterModule("FilePathCheckDLL", "FilePathCheckerModule")
+        except Exception:
+            pass
+        return hwp
+
+    def _loop(self):
+        import pythoncom
+        import win32com.client
+        pythoncom.CoInitialize()
+        hwp = None
+        try:
+            while True:
+                job = self.jobs.get()
+                if job is None:
+                    break
+                fn, box, done = job
+                for _ in range(2):   # 한글이 꺼졌거나 멈췄으면 새로 켜서 한 번 더
+                    try:
+                        if hwp is None:
+                            hwp = self._start(lambda: win32com.client.Dispatch("HWPFrame.HwpObject"))
+                        box.pop("err", None)
+                        box["ok"] = fn(hwp)
+                        break
+                    except Exception as e:  # noqa: BLE001
+                        box["err"] = e
+                        try:
+                            hwp.Quit()
+                        except Exception:
+                            pass
+                        hwp = None
+                done.set()
+        finally:
+            if hwp is not None:
+                try:
+                    hwp.Quit()
+                except Exception:
+                    pass
+            pythoncom.CoUninitialize()
+
+    def run(self, fn, timeout=600):
+        import threading
+        with self.guard:
+            if self.thread is None or not self.thread.is_alive():
+                self.thread = threading.Thread(target=self._loop, name="hangul", daemon=True)
+                self.thread.start()
+        box, done = {}, threading.Event()
+        self.jobs.put((fn, box, done))
+        if not done.wait(timeout):
+            raise RuntimeError("한글이 응답하지 않습니다. 한글의 「접근 허용」 창이 떠 있으면 허용을 눌러 주세요.")
+        if "ok" in box:
+            return box["ok"]
+        raise box["err"]
+
+    def close(self):
+        if self.thread is not None and self.thread.is_alive():
+            self.jobs.put(None)
+            self.thread.join(15)
+
+
+HANGUL = _HangulSession()
+import atexit  # noqa: E402
+atexit.register(HANGUL.close)
+
+
 def render_hangul(path):
     """한글로 PDF를 만들어 쪽 그림 + 줄 위치를 얻는다(실제 한글 조판 그대로).
-    검토 화면의 요청 처리 스레드에서도 부르므로 스레드마다 COM을 초기화한다."""
+    한글은 프로세스마다 하나만 켜 두고 다시 쓴다(HANGUL)."""
     import base64
     import fitz
-    import pythoncom
-    import win32com.client
     tmpdir = tempfile.mkdtemp(prefix="gongmun-hwp-")
     pdf = os.path.join(tmpdir, "r.pdf")
-    pythoncom.CoInitialize()
-    try:
-        hwp = win32com.client.Dispatch("HWPFrame.HwpObject")
+    src = os.path.abspath(path)
+
+    def job(hwp):
+        if not hwp.Open(src, "HWPX", "forceopen:true"):
+            raise RuntimeError("한글이 작업본을 열지 못함")
         try:
-            try:
-                hwp.XHwpWindows.Item(0).Visible = False
-            except Exception:
-                pass
-            try:
-                hwp.RegisterModule("FilePathCheckDLL", "FilePathCheckerModule")
-            except Exception:
-                pass
-            if not hwp.Open(os.path.abspath(path), "HWPX", "forceopen:true"):
-                raise RuntimeError("한글이 작업본을 열지 못함")
-            try:
-                real_pages = int(hwp.PageCount)
-            except Exception:
-                real_pages = 0
+            n = int(hwp.PageCount)
+        except Exception:
+            n = 0
+        try:
             hwp.SaveAs(pdf, "PDF", "")
-            hwp.Clear(1)
         finally:
-            try:
-                hwp.Quit()
-            except Exception:
-                pass
-    finally:
-        pythoncom.CoUninitialize()
+            hwp.Clear(1)   # 문서를 닫아야 다음에 같은 파일을 고쳐 쓸 수 있다
+        return n
+
+    real_pages = HANGUL.run(job)
     doc = fitz.open(pdf)
     pages = []
     # 모아찍기: 한글 쪽수가 PDF 장 수보다 많으면 한 장을 가로로 나눠 쪽마다 따로 본다

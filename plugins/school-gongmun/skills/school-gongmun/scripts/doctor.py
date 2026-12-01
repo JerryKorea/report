@@ -67,9 +67,10 @@ def check_security_module():
     # 확인만 하고 실패로 치지는 않는다(창에서 허용을 누르면 진행되므로)
     return {"name": "한글 자동화 보안 모듈", "ok": True, "warn": True,
             "detail": "등록 안 됨: 한글이 문서를 열 때 「접근 허용」 창을 띄울 수 있음",
-            "fix": ("쪽 그림을 만들 때 한글 창이나 「접근 허용」 창이 뜨면 사용자가 허용을 누르면 됩니다. "
-                    "창이 매번 뜨는 것이 번거로우면 한컴이 배포하는 자동화 보안 모듈을 사용자가 직접 설치할 수 있습니다"
-                    "(한컴 개발자 사이트 안내). 이 스킬은 보안 설정을 대신 바꾸지 않습니다.")}
+            "fix": ("시안·확정 때 한글이 「접근 허용」 창을 띄우면 「모두 허용」을 누르면 그 작업 동안 다시 묻지 않습니다. "
+                    "창을 아예 없애려면 사용자가 직접 한컴 개발자 센터(https://developer.hancom.com/hwpautomation)의 "
+                    r"자동화 보안 승인 모듈을 받아 HKCU\Software\HNC\HwpAutomation\Modules에 "
+                    "FilePathCheckerModule 값으로 등록합니다(README 안내). 이 스킬은 보안 설정을 대신 바꾸지 않습니다.")}
 
 
 def check_kordoc():
