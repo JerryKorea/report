@@ -46,6 +46,8 @@ Claude는 작업본의 문단을 아래 명령으로 고치고, `serve`로 검�
         그 칸이 든 표 행을 지운다.
     python paper.py valign <작업본.hwpx> <칸 안 pid> [top|center|bottom]
         그 표 칸의 글 세로 정렬. 행 높이가 고정된 양식 칸(회의록 「회의내용」 등)에 글이 적어 위아래가 비면 top으로 위에 붙인다.
+    python paper.py emph <작업본.hwpx> <pid> "구절" [--bold] [--underline] [--color 빨강|파랑|남색|초록|주황|#RRGGBB]
+        문단 안 한 구절만 꾸민다(기한·날짜·핵심어 강조). 한 문단에 여러 구절이면 여러 번 부른다.
     python paper.py suggest <작업본.hwpx> <pid> [<pid> …] [--off]
         사용자가 주지 않은 내용을 보강해 넣은 문단을 「제안」으로 표시한다(검토 화면에서 노란 바탕·「제안」).
         사용자가 고치면 표시가 저절로 빠지고, 지우라면 delete로 지운다. 한글 파일에는 아무 표시도 남지 않는다.
@@ -1548,6 +1550,42 @@ def cmd_verify(path, base=None):
             "unfilled": unfilled, "file_info": meta_left, "note": " ".join(note)}
 
 
+COLOR_NAMES = {"빨강": "#C00000", "red": "#C00000", "파랑": "#0047AB", "blue": "#0047AB", "초록": "#1E7B34", "green": "#1E7B34",
+               "남색": "#1F3864", "navy": "#1F3864", "주황": "#C55A11", "orange": "#C55A11", "검정": "#000000", "black": "#000000"}
+
+
+def cmd_emph(path, pid, phrase, bold=None, underline=None, color=None):
+    """문단 안 한 구절만 굵게·밑줄·글자색으로(공문 강조: 기한·날짜·핵심어). 그 구절이 든 글 조각을 셋으로 나눠
+    가운데만 같은 글자 모양을 복제해 꾸민다. 구절은 한 글 조각 안에 있어야 한다(set으로 쓴 문단은 대개 한 조각)."""
+    import blocks
+    import html as _html
+    infos, data, paras = model(path)
+    p = next((x for x in paras if x["pid"] == pid), None)
+    if not p:
+        return {"ok": False, "reason": f"{pid} 없음"}
+    t = data[p["sec"]].decode("utf-8")
+    seg = t[p["start"]:p["end"]]
+    key = _html.escape(phrase, quote=False)
+    hedit = blocks.HeaderEdit(data["Contents/header.xml"].decode("utf-8"))
+    col = COLOR_NAMES.get(str(color).lower(), color) if color else None
+    for m in re.finditer(r'<hp:run charPrIDRef="(\d+)"><hp:t>([^<]*)</hp:t></hp:run>', seg):
+        txt = m.group(2)
+        i = txt.find(key)
+        if i < 0:
+            continue
+        cp = m.group(1)
+        ncp = hedit.char_variant(cp, bold=True if bold else None, underline=True if underline else None, color=col)
+        run = lambda c, s_: f'<hp:run charPrIDRef="{c}"><hp:t>{s_}</hp:t></hp:run>' if s_ else ""
+        new = run(cp, txt[:i]) + run(ncp, key) + run(cp, txt[i + len(key):])
+        seg = seg[:m.start()] + new + seg[m.end():]
+        data[p["sec"]] = (t[:p["start"]] + seg + t[p["end"]:]).encode("utf-8")
+        data["Contents/header.xml"] = hedit.result().encode("utf-8")
+        strip_lineseg(data)
+        hx.save(path, infos, data)
+        return {"ok": True, "pid": pid, "phrase": phrase}
+    return {"ok": False, "reason": "그 구절을 한 글 조각 안에서 찾지 못했습니다(구절을 짧게 하거나, set으로 문단을 다시 쓴 뒤 하세요)."}
+
+
 def _sugg_path(path):
     return os.path.join(os.path.dirname(os.path.abspath(path)), ".기록", "제안.json")
 
@@ -1890,6 +1928,9 @@ def main():
     elif cmd == "valign":
         v = set_valign(path, a[2], a[3] if len(a) > 3 else "top")
         res = {"ok": bool(v), "pid": a[2], "vertAlign": v, "note": "" if v else "표 칸 안 문단 pid와 top·center·bottom을 주세요"}
+    elif cmd == "emph":
+        opt_ = lambda n: a[a.index(n) + 1] if n in a else None
+        res = cmd_emph(path, a[2], a[3], bold="--bold" in a, underline="--underline" in a, color=opt_("--color"))
     elif cmd == "suggest":
         res = cmd_suggest(path, [x for x in a[2:] if re.fullmatch(r"p\d+", x)], "--off" not in a)
     elif cmd == "verify":

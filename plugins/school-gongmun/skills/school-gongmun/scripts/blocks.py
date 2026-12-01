@@ -187,6 +187,11 @@ class HeaderEdit:
             x = re.sub(r'textColor="#[0-9A-Fa-f]{6}"', f'textColor="{color}"', x, count=1)
         if underline is False:
             x = re.sub(r'(<hh:underline type=")\w+"', r'\g<1>NONE"', x, count=1)
+        elif underline:
+            if "<hh:underline" in x:
+                x = re.sub(r'<hh:underline [^>]*/>', '<hh:underline type="BOTTOM" shape="SOLID" color="#000000"/>', x, count=1)
+            else:
+                x = x.replace("</hh:charPr>", '<hh:underline type="BOTTOM" shape="SOLID" color="#000000"/></hh:charPr>', 1)
         if bold is False:
             x = re.sub(r"<hh:bold/>", "", x)
         elif bold and "<hh:bold" not in x:
@@ -215,6 +220,37 @@ class HeaderEdit:
             x = re.sub(r'<hh:topBorder [^>]*/>', f'<hh:topBorder {thin}/>', x, count=1)
         if bottom_thin:
             x = re.sub(r'<hh:bottomBorder [^>]*/>', f'<hh:bottomBorder {thin}/>', x, count=1)
+        self.made[key] = self.add_borderfill(x)
+        return self.made[key]
+
+    def fill_variant(self, bf, color):
+        """칸 테두리·배경(borderFill)을 복제해 배경색만 color로(#RRGGBB). color가 None/""이면 배경을 없앤다."""
+        key = ("f", bf, color)
+        if key in self.made:
+            return self.made[key]
+        m = re.search(r'<hh:borderFill id="%s"[ >].*?</hh:borderFill>' % bf, self._all(), re.S)
+        if not m:
+            return bf
+        x = re.sub(r"<hc:fillBrush>.*?</hc:fillBrush>", "", m.group(), flags=re.S)
+        if color:
+            brush = (f'<hc:fillBrush><hc:winBrush faceColor="{color}" hatchColor="#000000" alpha="0"/></hc:fillBrush>')
+            x = x.replace("</hh:borderFill>", brush + "</hh:borderFill>", 1)
+        self.made[key] = self.add_borderfill(x)
+        return self.made[key]
+
+    def noline_variant(self, bf, sides="ltrb"):
+        """칸 선을 없앤다(sides: l·t·r·b 중 지울 쪽). 흐름도의 화살표 칸, 도식의 빈칸에 쓴다."""
+        key = ("n", bf, sides)
+        if key in self.made:
+            return self.made[key]
+        m = re.search(r'<hh:borderFill id="%s"[ >].*?</hh:borderFill>' % bf, self._all(), re.S)
+        if not m:
+            return bf
+        x = m.group()
+        for k, name in (("l", "left"), ("r", "right"), ("t", "top"), ("b", "bottom")):
+            if k in sides:
+                x = re.sub(r'<hh:%sBorder type="\w+"' % name, f'<hh:{name}Border type="NONE"', x, count=1)
+        x = re.sub(r"<hc:fillBrush>.*?</hc:fillBrush>", "", x, flags=re.S)
         self.made[key] = self.add_borderfill(x)
         return self.made[key]
 
@@ -457,8 +493,36 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
     align: 열마다 "c"(가운데)·"l"(왼쪽)·"j"(양쪽)·"r"(오른쪽). 주지 않으면 양식 칸 정렬을 따른다."""
     if not rows or not all(isinstance(r, list) for r in rows):
         raise ValueError("rows는 [[칸, 칸, …], …] 형태여야 합니다")
-    ncol = max(len(r) for r in rows)
-    rows = [list(r) + [""] * (ncol - len(r)) for r in rows]
+    # 칸은 글자열 또는 {"t": 글, "cs": 가로 합칠 칸 수, "rs": 세로 합칠 행 수, "bg": "#RRGGBB" 배경,
+    #   "b": 굵게, "u": 밑줄, "c": "#RRGGBB" 글자색, "al": "c|l|r", "line": "none"(선 없음)}.
+    # HTML 표처럼 위에서 세로로 합친 칸이 덮는 자리는 아래 행에서 빼고 적는다.
+    layout, occ = [], set()
+    for ri, r in enumerate(rows):
+        placed, ci = [], 0
+        for cell in r:
+            cd = dict(cell) if isinstance(cell, dict) else {"t": cell}
+            cd["t"] = str(cd.get("t", "") if cd.get("t") is not None else "")
+            while (ri, ci) in occ:
+                ci += 1
+            cs, rs = max(1, int(cd.get("cs", 1))), max(1, min(int(cd.get("rs", 1)), len(rows) - ri))
+            for dr in range(rs):
+                for dc in range(cs):
+                    occ.add((ri + dr, ci + dc))
+            placed.append((ci, cs, rs, cd))
+            ci += cs
+        layout.append(placed)
+    ncol = max([c + 1 for (_, c) in occ] or [1])
+    for ri, placed in enumerate(layout):   # 모자란 칸은 빈칸으로 채운다
+        for c in range(ncol):
+            if (ri, c) not in occ:
+                placed.append((c, 1, 1, {"t": ""}))
+                occ.add((ri, c))
+        placed.sort(key=lambda x: x[0])
+    rows = [[""] * ncol for _ in rows]   # 너비·정렬 어림용 글 격자(합친 칸은 왼쪽 위 자리에만)
+    for ri, placed in enumerate(layout):
+        for ci, cs, rs, cd in placed:
+            rows[ri][ci] = cd["t"] if cs == 1 else ""
+    merged = any(cs > 1 or rs > 1 for placed in layout for _, cs, rs, _ in placed)
     rspans = hx.top_rows(tbl)
     orig = [_cells(tbl[a:b]) for a, b in rspans]
     if not orig or not any(orig):
@@ -564,8 +628,10 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
     for ri, r in enumerate(rows):
         tpl = head_tpl if ri < header else (last_tpl if ri == len(rows) - 1 and len(rows) - 1 >= header else body_tpl)
         cells = []
-        for ci, text in enumerate(r):
-            src = pick(tpl, ci)
+        for ci, cs, rs, cd in layout[ri]:
+            text = cd["t"]
+            last_c = ci + cs - 1
+            src = pick(tpl, ncol - 1 if last_c == ncol - 1 else ci)
             x = src["xml"]
             ps = _cell_paras(x)
             csrc = src if ri < header else content_src(src, ci)
@@ -580,9 +646,13 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
             if bold_cols and ri >= header and ci < len(bold_cols) and bold_cols[ci] is not None:
                 want_b = bool(bold_cols[ci])
                 wb = want_b
-            wa = "CENTER" if ri < header else want_align(ci)   # 머리 행은 늘 가운데
+            wa = "CENTER" if ri < header else (want_align(ci) if cs == 1 else None)   # 머리 행은 늘 가운데
             if str(text).strip().replace(" ", "") in ("합계", "계", "소계", "총계", "총액"):
                 wa = "CENTER"
+            if cd.get("al"):
+                wa = ALIGN_KEY.get(str(cd["al"]).lower()[:1], wa)
+            if cd.get("b") is not None and ri >= header:
+                want_b, wb = bool(cd["b"]), bool(cd["b"])
             if wa and hedit is not None:   # 정렬 지정: 같은 문단 모양을 복제해 정렬만 바꾼다
                 ppm = re.search(r'paraPrIDRef="(\d+)"', first)
                 if ppm and hedit.align_of(ppm.group(1)) != wa:
@@ -596,25 +666,38 @@ def rebuild_table(tbl, rows, widths=None, header=1, hdr=None, align=None, hedit=
                     if (tgt and abs(cur - tgt) >= 0.05) or (ri >= header and ci > 0 and isb and want_b is not True)                             or (want_b is not None and want_b != isb):
                         nb = None if ri < header else (want_b if want_b is not None else (False if ci > 0 else None))
                         first = re.sub(r'charPrIDRef="\d+"', f'charPrIDRef="{hedit.char_variant(cpm.group(1), pt=tgt, bold=nb)}"', first)
+            if hedit is not None and (cd.get("c") or cd.get("u") or (cd.get("b") and ri < header)):   # 칸 글자색·밑줄
+                cpm2 = re.search(r'charPrIDRef="(\d+)"', first[first.find("<hp:run"):]) if "<hp:run" in first else None
+                if cpm2:
+                    first = re.sub(r'charPrIDRef="\d+"', f'charPrIDRef="{hedit.char_variant(cpm2.group(1), color=cd.get("c"), underline=True if cd.get("u") else None, bold=True if cd.get("b") else None)}"', first)
             paras_xml = "".join(_one_run_para(first, line, bold_ids | _new_bold(hedit), wb) for line in str(text).split(chr(10)))
             x = x[:ps[0][0]] + paras_xml + x[ps[-1][1]:]
             x = re.sub(r'(<hp:tc [^>]*?header=")\d(")', lambda m: f'{m.group(1)}{1 if ri < header else 0}{m.group(2)}', x, count=1)
             tail_at = x.rfind("</hp:subList>")
             tail = x[tail_at:]
             tail = re.sub(r'<hp:cellAddr colAddr="\d+" rowAddr="\d+"', f'<hp:cellAddr colAddr="{ci}" rowAddr="{ri}"', tail, count=1)
-            tail = re.sub(r'<hp:cellSpan colSpan="\d+" rowSpan="\d+"', '<hp:cellSpan colSpan="1" rowSpan="1"', tail, count=1)
+            tail = re.sub(r'<hp:cellSpan colSpan="\d+" rowSpan="\d+"', f'<hp:cellSpan colSpan="{cs}" rowSpan="{rs}"', tail, count=1)
             if hedit is not None and R <= 2 and ri >= header:   # 양식 표 본문 행이 하나뿐: 안쪽 가로선은 가늘게
                 bfm = re.search(r'(<hp:tc [^>]*?borderFillIDRef=")(\d+)"', x)
                 if bfm:
-                    nb_ = hedit.border_variant(bfm.group(2), top_thin=ri > header, bottom_thin=ri < len(rows) - 1)
+                    nb_ = hedit.border_variant(bfm.group(2), top_thin=ri > header, bottom_thin=ri + rs - 1 < len(rows) - 1)
+                    x = x[:bfm.start(2)] + nb_ + x[bfm.end(2):]
+            if hedit is not None and ("bg" in cd or cd.get("line") == "none"):   # 칸 배경색·선 없음
+                bfm = re.search(r'(<hp:tc [^>]*?borderFillIDRef=")(\d+)"', x)
+                if bfm:
+                    nb_ = bfm.group(2)
+                    if cd.get("line") == "none":
+                        nb_ = hedit.noline_variant(nb_)
+                    if "bg" in cd:
+                        nb_ = hedit.fill_variant(nb_, cd.get("bg") or None)
                     x = x[:bfm.start(2)] + nb_ + x[bfm.end(2):]
             rh = row_h(src["h"])
-            tail = re.sub(r'<hp:cellSz width="\d+" height="\d+"', f'<hp:cellSz width="{ws[ci]}" height="{rh}"', tail, count=1)
+            tail = re.sub(r'<hp:cellSz width="\d+" height="\d+"', f'<hp:cellSz width="{sum(ws[ci:ci + cs])}" height="{rh * rs}"', tail, count=1)
             tail = re.sub(r'<hp:cellMargin left="(\d+)" right="(\d+)"',
                           lambda m: f'<hp:cellMargin left="{max(int(m.group(1)), 425)}" right="{max(int(m.group(2)), 425)}"', tail, count=1)
             x = re.sub(r'(<hp:tc [^>]*?hasMargin=")0"', r'\g<1>1"', x, count=1)
-            cells.append(x[:tail_at] + tail)
-        heights.append(max(row_h(pick(tpl, ci)["h"]) for ci in range(ncol)))
+            cells.append(x[:x.rfind("</hp:subList>")] + tail)   # x의 테두리 번호 자릿수가 바뀌었을 수 있어 위치를 다시 잰다
+        heights.append(max(row_h(pick(tpl, c_)["h"]) for c_ in range(ncol)))
         new_rows.append("<hp:tr>" + "".join(cells) + "</hp:tr>")
     head, foot = tbl[:rspans[0][0]], tbl[rspans[-1][1]:]
     head = re.sub(r"<hp:cellzoneList>.*?</hp:cellzoneList>", "", head, flags=re.S)
