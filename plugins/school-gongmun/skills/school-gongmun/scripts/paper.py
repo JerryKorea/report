@@ -312,7 +312,12 @@ def set_texts(path, changes, out=None):
                 seg2 = "".join(_set_in_section(seg, q, ln) for ln in new.split("\n"))
             else:
                 seg2 = _set_in_section(seg, q, new)
+            had_link = 'type="HYPERLINK"' in seg2
             seg2 = _strip_links(seg2)   # 양식의 옛 누리집 주소(하이퍼링크)가 새 글에 남지 않게
+            if had_link:   # 링크를 걷어낸 글에 남은 링크 모양(파랑·보라 글자, 밑줄)도 보통 글자로
+                seg2 = re.sub(r'(?<=<hp:run )charPrIDRef="(\d+)"',
+                              lambda m: f'charPrIDRef="{hedit.char_variant(m.group(1), color="#000000", underline=False)}"'
+                              if hedit.char_underlined(m.group(1)) else m.group(), seg2)
             old_t, new_t = NORM.sub("", p["text"]), NORM.sub("", new)
             if p["table"] and new_t and new_t != old_t:   # 칸 글이 바뀌면 그 칸의 강조색(빨강 등)은 뜻을 잃는다
                 seg2 = _plain_color(seg2, hedit)
@@ -1695,7 +1700,23 @@ class Session:
             or next((r["text"].strip() for r in rows if len(r["text"].strip()) > 4), os.path.basename(self.path))
         return {"version": version, "view": view, "pages": pages, "rows": rows, "fixed": fixed, "locks": sorted(locks),
                 "warnings": extra_warn + warnings, "unfilled": unfilled, "nchg": sum(1 for r in rows if r["st"] == "chg"), "nsug": sum(1 for r in rows if r["st"] == "sug"),
-                "title": title[:60], "folder": os.path.basename(os.path.dirname(self.dir)) or os.path.basename(self.dir)}
+                "title": title[:60], "folder": os.path.basename(os.path.dirname(self.dir)) or os.path.basename(self.dir),
+                "questions": self.questions()}
+
+    def questions(self):
+        """시안/질문.json: Claude가 사용자에게 물을 것 [{"id","q","suggest"}]. 검토 화면 「확인할 것」에 답 칸으로 나온다."""
+        qp = os.path.join(self.dir, "질문.json")
+        try:
+            raw = json.load(open(qp, encoding="utf-8-sig")) if os.path.exists(qp) else []
+        except (OSError, ValueError):
+            return []
+        out = []
+        for i, x in enumerate(raw, 1):
+            if isinstance(x, str):
+                x = {"q": x}
+            if isinstance(x, dict) and str(x.get("q", "")).strip():
+                out.append({"id": str(x.get("id", i)), "q": str(x["q"]).strip(), "suggest": str(x.get("suggest", "") or "").strip()})
+        return out
 
     def apply_edit(self, pid, text):
         _, _, paras = model(self.path)
@@ -1817,7 +1838,8 @@ def cmd_serve(path, open_browser=True, timeout_min=180):
         "comments": [{"pid": c["pid"], "no": rowno.get(c["pid"], {}).get("no"), "page": rowno.get(c["pid"], {}).get("page"),
                       "para": (by.get(c["pid"]) or {}).get("text", "")[:60], "text": c["text"]} for c in got.get("comments", [])],
         "overall": got.get("overall", ""), "locked": locks, "fixed": got.get("fixed", ses.fixed()),
-        "note": "직접 수정은 이미 작업본에 반영됨. 마감한 문단의 글과 고정 사항 값은 바꾸지 말 것. pid는 이 판 기준.",
+        "answers": [a for a in got.get("answers", []) or [] if isinstance(a, dict) and str(a.get("a", "")).strip()],
+        "note": "answers(확인할 것에 대한 답)를 반영하고, 답한 질문은 시안/질문.json에서 뺀다. 직접 수정은 이미 작업본에 반영됨. 마감한 문단의 글과 고정 사항 값은 바꾸지 말 것. pid는 이 판 기준.",
     })
     return result
 

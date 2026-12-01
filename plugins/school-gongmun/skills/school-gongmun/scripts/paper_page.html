@@ -71,6 +71,8 @@ button{cursor:pointer}
 .fx select,.fx input,.sel{height:26px;border:1px solid #c9d0db;border-radius:3px;padding:0 6px;background:#fff;color:#222}
 .fx td:nth-child(1){width:128px}.fx td:nth-child(3){width:28px;text-align:center}
 .fx select,.fx input{width:100%}
+.ask{margin-bottom:10px}.ask .q{font-size:12.5px;padding:4px 3px 1px;color:#222}.ask td{vertical-align:top}
+.ask .qa{display:flex;gap:4px}.ask .qa input{flex:1}.ask .qa button{height:26px;font-size:11.5px;padding:0 6px;white-space:nowrap}
 .fx .x{width:22px;height:22px;border:0;background:none;color:#999;font-size:15px;line-height:1}
 .fx .empty{color:#999;font-size:12px;padding:4px 3px}
 /* 전체 의견 */
@@ -125,6 +127,10 @@ button{cursor:pointer}
       <div class="fh"><b>고정 사항</b><span>반드시 지킬 값 · Claude가 바꾸지 못합니다</span><span class="sp"></span><button class="btn line sm" id="fxAdd">+ 항목 추가</button></div>
       <table class="fx"><tbody id="fxRows"></tbody></table>
     </div>
+    <div class="ask" id="askBox" hidden>
+      <div class="fh"><b>확인할 것</b><span>Claude가 묻는 것 · 추천 답이 들어 있으니 맞으면 그대로 두세요</span></div>
+      <table class="fx"><tbody id="askRows"></tbody></table>
+    </div>
     <div class="overall">
       <div class="oh"><label for="overall">전체 의견</label><span class="sp"></span><select id="preset" class="sel"><option value="">자주 쓰는 요청 고르기 ▾</option></select></div>
       <div class="owrap"><textarea id="overall"></textarea><div class="ghost" id="ghost"></div></div>
@@ -150,8 +156,8 @@ const KEY = 'gongmun-paper-' + location.port;
 const S = { comments: {}, checked: new Set(), sel: null, locks: new Set(ST.locks), lockAdd: new Set(), lockDel: new Set(), edits: 0, fixed: Object.entries(ST.fixed).map(([k, v]) => ({ k, v })) };
 const rowOf = pid => ST.rows.find(r => r.pid === pid);
 const isLocked = pid => { const r = rowOf(pid); return r && S.locks.has(r.text); };
-function save(){ try { localStorage.setItem(KEY, JSON.stringify({ c: S.comments, o: $('#overall').value, f: S.fixed })); } catch (e) {} }
-function load(){ try { const d = JSON.parse(localStorage.getItem(KEY) || 'null'); if (!d) return; S.comments = d.c || {}; $('#overall').value = d.o || ''; if (d.f) S.fixed = d.f; } catch (e) {} }
+function save(){ try { localStorage.setItem(KEY, JSON.stringify({ c: S.comments, o: $('#overall').value, f: S.fixed, a: S.answers })); } catch (e) {} }
+function load(){ try { const d = JSON.parse(localStorage.getItem(KEY) || 'null'); if (!d) return; S.comments = d.c || {}; $('#overall').value = d.o || ''; if (d.f) S.fixed = d.f; if (d.a) S.answers = d.a; } catch (e) {} }
 
 // ---------- 쪽 그리기 ----------
 function drawPages(){
@@ -283,8 +289,20 @@ function dialog(t, p, ok){ $('#mT').textContent = t; $('#mP').innerHTML = p; mOk
 $('#mC').onclick = () => $('#modal').style.display = 'none';
 $('#mOk').onclick = () => { $('#modal').style.display = 'none'; if (mOk) mOk(); };
 $('#help').onclick = $('#help2').onclick = () => dialog('도움말', '· 의견: 오른쪽 목록에 고칠 점을 적고 [Claude에게 의견 전송]을 누르면 Claude가 반영한 새 시안이 열립니다.<br>· 직접 수정: 시안의 글자를 더블클릭하면 바로 고쳐지고 한글 파일에도 즉시 반영됩니다. 고친 문단은 자동으로 마감됩니다.<br>· 마감: 마음에 드는 문단을 선택하고 [마감]을 누르면 Claude가 바꾸지 못합니다.<br>· 고정 사항: 날짜·시간·쪽수처럼 반드시 지킬 값입니다.<br>· [확정하고 한글 파일로 만들기]: 지금 모습 그대로 한글 파일을 만듭니다.', null);
+S.answers = S.answers || {};
+function paintAsk(){
+  const qs = ST.questions || []; $('#askBox').hidden = !qs.length;
+  $('#askRows').innerHTML = qs.map((x, i) => {
+    const v = S.answers[x.id] !== undefined ? S.answers[x.id] : x.suggest;
+    return `<tr><td colspan="3"><div class="q">${i + 1}. ${esc(x.q)}</div><div class="qa"><input data-ask="${esc(x.id)}" value="${esc(v)}" placeholder="답을 적어 주세요">`
+      + `<button class="btn line sm" data-askset="${esc(x.id)}" data-v="○○">○○로 비움</button><button class="btn line sm" data-askset="${esc(x.id)}" data-v="알아서 해">알아서</button></div></td></tr>`;
+  }).join('');
+}
+$('#askRows').addEventListener('input', e => { const k = e.target.dataset.ask; if (k) { S.answers[k] = e.target.value; save(); } });
+$('#askRows').addEventListener('click', e => { const k = e.target.dataset.askset; if (!k) return; S.answers[k] = e.target.dataset.v; save(); paintAsk(); });
+function answers(){ return (ST.questions || []).map(x => ({ id: x.id, q: x.q, a: (S.answers[x.id] !== undefined ? S.answers[x.id] : x.suggest).trim() })).filter(x => x.a); }
 function payload(action){
-  return { action, version: ST.version, comments: Object.entries(S.comments).filter(([, v]) => v.trim()).map(([pid, text]) => ({ pid, text: text.trim() })),
+  return { action, version: ST.version, answers: answers(), comments: Object.entries(S.comments).filter(([, v]) => v.trim()).map(([pid, text]) => ({ pid, text: text.trim() })),
     overall: $('#overall').value.trim(), lock: [...S.lockAdd], unlock: [...S.lockDel], fixed: fixedObj() };
 }
 async function submit(action){
@@ -300,15 +318,15 @@ async function submit(action){
     $('#sendBtn').disabled = $('#confirmBtn').disabled = false;
   }
 }
-$('#sendBtn').onclick = () => { const p = payload('feedback'); if (!p.comments.length && !p.overall && !p.lock.length && !p.unlock.length && !S.edits) return dialog('Claude에게 의견 전송', '보낼 의견·마감이 없습니다.', null);
-  dialog('Claude에게 의견 전송', `의견 ${p.comments.length + (p.overall ? 1 : 0)}건${S.edits ? `, 직접 수정 ${S.edits}곳(이미 반영됨)` : ''}을 Claude에게 보냅니다.`, () => submit('feedback')); };
+$('#sendBtn').onclick = () => { const p = payload('feedback'); if (!p.comments.length && !p.overall && !p.lock.length && !p.unlock.length && !S.edits && !p.answers.length) return dialog('Claude에게 의견 전송', '보낼 의견·마감이 없습니다.', null);
+  dialog('Claude에게 의견 전송', `의견 ${p.comments.length + (p.overall ? 1 : 0)}건${p.answers.length ? `, 확인 답 ${p.answers.length}건` : ''}${S.edits ? `, 직접 수정 ${S.edits}곳(이미 반영됨)` : ''}을 Claude에게 보냅니다.`, () => submit('feedback')); };
 $('#confirmBtn').onclick = () => { const p = payload('confirm'); dialog('확정하고 한글 파일로 만들기', '지금 모습으로 확정하고 한글 파일을 만들까요?' + (p.comments.length || p.overall ? '<br>적어 둔 의견도 함께 반영합니다.' : ''), () => submit('confirm')); };
 
 // ---------- 시작 ----------
 function paintWarn(){ const w = $('#warn'); w.hidden = !ST.warnings.length; w.innerHTML = '<b>확인할 점</b> · ' + ST.warnings.map(esc).join(' · '); }
 function render(){
   $('#cTitle').textContent = ST.title; $('#cTitle').title = ST.title; $('#cVer').textContent = 'v' + ST.version; $('#cPages').textContent = ST.pages;
-  $('#cUnfilled').textContent = ST.unfilled; $('#cChg').textContent = ST.nchg + ' 문단'; $('#cSug').textContent = ST.nsug || 0; paintWarn(); drawPages(); paintRows();
+  $('#cUnfilled').textContent = ST.unfilled; $('#cChg').textContent = ST.nchg + ' 문단'; $('#cSug').textContent = ST.nsug || 0; paintWarn(); drawPages(); paintRows(); paintAsk();
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closeEditor(); });
 load(); paintFixed(); render(); ghost(); counts();
