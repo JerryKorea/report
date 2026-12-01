@@ -1561,7 +1561,8 @@ def cmd_suggest(path, pids, on=True):
     """사용자가 주지 않은 내용을 Claude가 보강해 넣은 문단을 「제안」으로 표시(검토 화면에서 노란색). 글이 바뀌면 표시는 저절로 빠진다."""
     _, _, paras = model(path)
     by = {p["pid"]: p["text"] for p in paras}
-    cur = load_suggestions(path)
+    now = {NORM.sub("", t) for t in by.values()}
+    cur = [t for t in load_suggestions(path) if NORM.sub("", t) in now]   # 지금 문서에 없는 옛 글은 버린다
     texts = [by[x] for x in pids if x in by and NORM.sub("", by[x])]
     if on:
         cur += [t for t in texts if t not in cur]

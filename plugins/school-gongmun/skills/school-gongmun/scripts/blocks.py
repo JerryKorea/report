@@ -141,6 +141,8 @@ class HeaderEdit:
         x = re.sub(r'<hh:paraPr id="\d+"', f'<hh:paraPr id="{self.next}"', m.group(), count=1)
         if align:
             x = re.sub(r'(<hh:align horizontal=")\w+"', lambda g: f'{g.group(1)}{align}"', x, count=1)
+            if align == "CENTER":   # 가운데 맞춘 짧은 칸에는 글머리(•)를 붙이지 않는다
+                x = re.sub(r'(<hh:heading type=")BULLET"', r'\g<1>NONE"', x, count=1)
         if keep is not None:
             x = re.sub(r'(keepWithNext=")\d"', lambda g: f'{g.group(1)}{1 if keep else 0}"', x, count=1)
         self.defs.append(x)
