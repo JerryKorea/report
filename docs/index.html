@@ -763,7 +763,11 @@ function facts() {
 function renderReview() {
   $('#review').innerHTML = [['자료 폴더', dirName], ...facts()].map(([k, v]) => `<dt>${esc(k)}</dt><dd${v ? '' : ' class="empty"'}>${v ? esc(v) : '비움 · 시안의 「확인할 것」에서 묻거나 Claude가 제안합니다'}</dd>`).join('');
 }
-const PLUGIN_VERSION = '0.5.0';   // 검증한 버전으로만 올린다(GitHub 태그 v0.5.0)
+const PLUGIN_VERSION = '0.1.0';
+const RELEASED = false;   // v0.1.0 태그를 붙여 배포할 때 true로(그 전에는 대체 설치가 main을 받는다)
+const ZIP_URL = RELEASED ? `https://github.com/seungyeon980808-pixel/school-gongmun-plugin/archive/refs/tags/v${PLUGIN_VERSION}.zip`
+                         : 'https://github.com/seungyeon980808-pixel/school-gongmun-plugin/archive/refs/heads/main.zip';
+const ZIP_DIR = RELEASED ? `school-gongmun-v${PLUGIN_VERSION}` : 'school-gongmun-main';
 function buildPrompt() {
   const L = [];
   L.push(`school-gongmun 스킬로 ${kind === '회의록' ? '회의록(협의록)' : kind}을 만들어 줘. 먼저 시안으로 다듬고, 내가 「확정」이라고 하면 그때 한글(HWPX) 파일로 만들어 줘.`);
@@ -773,7 +777,7 @@ function buildPrompt() {
   L.push('- 없는 것만 차례로 설치해 줘. 나는 「허용」만 누를 거야: Node.js LTS·Python 3 (winget install OpenJS.NodeJS.LTS / Python.Python.3.12) → py -m pip install pywin32 pymupdf (한글 쪽 그림·쪽수 확인용) → claude plugin marketplace add seungyeon980808-pixel/school-gongmun-plugin → claude plugin install school-gongmun@school-gongmun');
   L.push('- 방금 설치한 Node.js·Python 명령을 못 찾으면 설치 경로(C:\\Program Files\\nodejs, %LOCALAPPDATA%\\Programs\\Python\\Python312)를 직접 써서 실행해 줘.');
   L.push('- 설치가 끝나도 다시 시작하지 말고, 설치된 스킬 파일(%USERPROFILE%\\.claude\\plugins\\cache\\school-gongmun 아래 skills\\school-gongmun\\SKILL.md)을 직접 읽어 그 지침대로 바로 이어서 해 줘. 스크립트도 그 옆 scripts 폴더 것을 써.');
-  L.push(`- claude 명령이 없으면(데스크톱 앱만 설치된 경우) 플러그인 설치 대신 https://github.com/seungyeon980808-pixel/school-gongmun-plugin/archive/refs/tags/v${PLUGIN_VERSION}.zip 을 %USERPROFILE%\\.claude\\school-gongmun-v${PLUGIN_VERSION} 에 내려받아 풀고, 그 안의 plugins\\school-gongmun\\skills\\school-gongmun\\SKILL.md를 읽어 그대로 따라 줘.`);
+  L.push(`- claude 명령이 없으면(데스크톱 앱만 설치된 경우) 플러그인 설치 대신 ${ZIP_URL} 을 %USERPROFILE%\\.claude\\${ZIP_DIR} 에 내려받아 풀고, 그 안의 plugins\\school-gongmun\\skills\\school-gongmun\\SKILL.md를 읽어 그대로 따라 줘.`);
   L.push('- 설치가 끝나면 scripts\\doctor.py --full 로 점검하고, 안 되는 것이 있으면 결과의 해결 방법(fix)을 쉬운 말로 알려 줘. 보안 설정을 낮추지는 마.');
   L.push('- 한글로 쪽 그림을 처음 만들 때 한글이 「접근 허용」 창을 띄우면 내가 허용을 누를게. 시안이 1분 넘게 안 뜨면 그 창이 떠 있는지 나한테 알려 줘.');
   L.push('');
