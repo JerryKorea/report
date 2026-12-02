@@ -108,7 +108,7 @@ Claude Code 입력창에 차례로 붙여 넣습니다.
 
 ## 우리 학교 규칙 더하기
 
-- 학교마다 다른 관행(장 구성, 예산 과목명, 글꼴 등)은 작업 폴더의 `우리학교.md`에 적어 두면 Claude가 따릅니다.
+- 기관마다 다른 관행(장 구성, 재원·예산 과목명, 결재 라인, 글꼴 등)은 작업 폴더의 `우리기관.md`(학교는 `우리학교.md`)에 적어 두면 Claude가 따릅니다. 예시: [`references/우리기관-예시.md`](plugins/school-gongmun/skills/school-gongmun/references/우리기관-예시.md)
 - 여러 학교에 공통으로 필요한 규칙은 [`references/`](plugins/school-gongmun/skills/school-gongmun/references/)에 PR로 보내 주세요. 이슈로 남겨 주셔도 좋습니다.
 
 <details>
