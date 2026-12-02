@@ -6,7 +6,7 @@
 
 계획안 · 공문(기안문 본문) · 가정통신문 · 회의록
 
-### [▶ 공문서 만들기 시작하기](https://seungyeon980808-pixel.github.io/school-gongmun-plugin/)
+### [▶ 공문서 만들기 시작하기](https://jerrykorea.github.io/report/)
 
 <img src="docs/assets/page-start.png" width="640" alt="공문서 만들기 첫 화면: 추천 코스와 하나하나 고르기, 자료 폴더 연결">
 
@@ -32,7 +32,7 @@
 
 ## 시작하기 (3분)
 
-1. **[공문서 만들기 페이지](https://seungyeon980808-pixel.github.io/school-gongmun-plugin/)** 를 엽니다.
+1. **[공문서 만들기 페이지](https://jerrykorea.github.io/report/)** 를 엽니다.
 2. 추천 코스(약 1분) 또는 하나하나 고르기(약 3분)를 고르고, 자료 폴더를 연결한 뒤 차례대로 답합니다.
 3. 완성된 프롬프트를 복사해 **Claude 데스크톱 앱 → Code 탭**에서 그 폴더를 열고 붙여 넣습니다.
 
@@ -82,7 +82,7 @@
 
 Claude Code 입력창에 차례로 붙여 넣습니다.
 ```
-/plugin marketplace add seungyeon980808-pixel/school-gongmun-plugin
+/plugin marketplace add JerryKorea/report
 /plugin install school-gongmun@school-gongmun
 ```
 그다음 문서를 만들 폴더에서 바로 말해도 됩니다.
@@ -108,7 +108,7 @@ Claude Code 입력창에 차례로 붙여 넣습니다.
 
 ## 우리 학교 규칙 더하기
 
-- 학교마다 다른 관행(장 구성, 예산 과목명, 글꼴 등)은 작업 폴더의 `우리학교.md`에 적어 두면 Claude가 따릅니다.
+- 기관마다 다른 관행(장 구성, 재원·예산 과목명, 결재 라인, 글꼴 등)은 작업 폴더의 `우리기관.md`(학교는 `우리학교.md`)에 적어 두면 Claude가 따릅니다. 예시: [`references/우리기관-예시.md`](plugins/school-gongmun/skills/school-gongmun/references/우리기관-예시.md)
 - 여러 학교에 공통으로 필요한 규칙은 [`references/`](plugins/school-gongmun/skills/school-gongmun/references/)에 PR로 보내 주세요. 이슈로 남겨 주셔도 좋습니다.
 
 <details>
@@ -121,7 +121,7 @@ plugins/school-gongmun/
 └─ skills/school-gongmun/
    ├─ SKILL.md            작업 순서: 폴더 → 질문 → 시안 → 확정 → 한글 파일
    ├─ references/         편람 표기 규칙, 문서별 작성법, 질문 목록
-   ├─ templates/          계획안·공문·가정통신문 기본 양식(익명화)
+   ├─ templates/          계획안·공문·가정통신문·중장기재무계획 기본 양식(익명화)
    └─ scripts/            paper.py(작업본 시안·검토 화면·자동 줄 다듬기), blocks.py(양식 블록으로 뼈대 짜기),
                           forms.py(내 양식 보관함), hwpx_edit.py(한글 파일 다듬기), hwp_check.py(쪽수·쪽 그림)
 ```
@@ -130,3 +130,5 @@ plugins/school-gongmun/
 ## 라이선스
 
 MIT · [변경 내역](CHANGELOG.md)
+
+이 저장소는 선생님용 [school-gongmun](https://github.com/seungyeon980808-pixel/school-gongmun-plugin)을 포크해, 지방 출자·출연기관 업무 문서(계획서·결과보고서·중장기 재무관리계획)에 맞게 고쳐 쓰는 판입니다.

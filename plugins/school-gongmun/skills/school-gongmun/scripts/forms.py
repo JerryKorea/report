@@ -12,13 +12,13 @@
 사용법:
     모든 명령에 --folder <연결한 작업 폴더> 가 필요하다.
     python forms.py list --folder <폴더>                    등록된 양식 목록(JSON)
-    python forms.py add <파일> --folder <폴더> --name "이름" --type 종류   양식 등록 (종류: 계획안·공문·가정통신문·회의록·기타)
+    python forms.py add <파일> --folder <폴더> --name "이름" --type 종류   양식 등록 (종류: 계획서·결과보고서·중장기재무계획·계획안·공문·가정통신문·회의록·기타)
               [--root]                                     연결한 폴더의 상위 `양식` 폴더가 이미 있으면 거기에 저장
               [--fixed '{"학교명": "○○중학교"}']          양식에 붙일 고정 사항(선택)
     python forms.py show <이름> --folder <폴더>                          양식 정보(JSON)
     python forms.py fix <이름> '{"학교명": "…"}' --folder <폴더>          고정 사항 추가·수정(값을 ""로 주면 삭제)
     python forms.py copy <이름> <작업폴더>\시안 --folder <작업폴더>        작업본.hwpx와 고정.json(양식의 고정 사항)을 만든다
-              이름에 "기본:계획안", "기본:공문", "기본:가정통신문"을 주면 플러그인 기본 양식으로 만든다
+              이름에 "기본:계획안", "기본:공문", "기본:가정통신문", "기본:중장기재무계획"을 주면 플러그인 기본 양식으로 만든다
     python forms.py remove <이름> --folder <폴더>                        양식 삭제(보관함에서만)
 
 출력은 모두 JSON 한 줄.
@@ -33,7 +33,7 @@ import tempfile
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TYPES = ("계획안", "공문", "가정통신문", "회의록", "기타")
+TYPES = ("계획안", "계획서", "결과보고서", "중장기재무계획", "공문", "가정통신문", "회의록", "기타")
 
 
 FOLDER = None
