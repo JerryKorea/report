@@ -6,7 +6,7 @@
 
 계획안 · 공문(기안문 본문) · 가정통신문 · 회의록
 
-### [▶ 공문서 만들기 시작하기](https://seungyeon980808-pixel.github.io/school-gongmun-plugin/)
+### [▶ 공문서 만들기 시작하기](https://jerrykorea.github.io/report/)
 
 <img src="docs/assets/page-start.png" width="640" alt="공문서 만들기 첫 화면: 추천 코스와 하나하나 고르기, 자료 폴더 연결">
 
@@ -32,7 +32,7 @@
 
 ## 시작하기 (3분)
 
-1. **[공문서 만들기 페이지](https://seungyeon980808-pixel.github.io/school-gongmun-plugin/)** 를 엽니다.
+1. **[공문서 만들기 페이지](https://jerrykorea.github.io/report/)** 를 엽니다.
 2. 추천 코스(약 1분) 또는 하나하나 고르기(약 3분)를 고르고, 자료 폴더를 연결한 뒤 차례대로 답합니다.
 3. 완성된 프롬프트를 복사해 **Claude 데스크톱 앱 → Code 탭**에서 그 폴더를 열고 붙여 넣습니다.
 
@@ -82,7 +82,7 @@
 
 Claude Code 입력창에 차례로 붙여 넣습니다.
 ```
-/plugin marketplace add seungyeon980808-pixel/school-gongmun-plugin
+/plugin marketplace add JerryKorea/report
 /plugin install school-gongmun@school-gongmun
 ```
 그다음 문서를 만들 폴더에서 바로 말해도 됩니다.
@@ -130,3 +130,5 @@ plugins/school-gongmun/
 ## 라이선스
 
 MIT · [변경 내역](CHANGELOG.md)
+
+이 저장소는 선생님용 [school-gongmun](https://github.com/seungyeon980808-pixel/school-gongmun-plugin)을 포크해, 지방 출자·출연기관 업무 문서(계획서·결과보고서·중장기 재무관리계획)에 맞게 고쳐 쓰는 판입니다.
