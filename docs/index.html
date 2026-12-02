@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>5E_공문서 · 공문서 만들기</title>
-<meta name="description" content="몇 가지만 고르면 Claude가 학교 공문서를 시안으로 다듬고 한글(HWPX) 파일로 만들어 드립니다.">
-<meta property="og:title" content="학교 공문서 만들기">
-<meta property="og:description" content="몇 가지만 고르면 Claude가 내 자료로 계획안·공문·가정통신문·회의록을 시안으로 다듬고, 한글(HWPX) 파일로 만들어 드립니다.">
+<meta name="description" content="몇 가지만 고르면 Claude가 기관 업무 문서(계획서·결과보고서·중장기 재무관리계획)를 시안으로 다듬고 한글(HWPX) 파일로 만들어 드립니다.">
+<meta property="og:title" content="기관 공문서 만들기">
+<meta property="og:description" content="몇 가지만 고르면 Claude가 내 자료로 계획서·결과보고서·중장기 재무관리계획·공문·회의록을 시안으로 다듬고, 한글(HWPX) 파일로 만들어 드립니다.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://jerrykorea.github.io/report/assets/draft-to-hwpx.png">
 <meta name="theme-color" content="#2b44c9">
@@ -426,7 +426,7 @@
   <div class="head">
     <div class="badge"><i></i>5E_공문서 · school-gongmun</div>
     <h1><em class="hl">공문서</em> 만들기</h1>
-    <p class="intro">몇 가지만 고르면 Claude가 내 자료로 <b>계획안·공문·가정통신문·회의록</b>을 시안으로 다듬고, 마음에 들면 <b>한글(HWPX)</b> 파일로 만들어 드립니다.</p>
+    <p class="intro">몇 가지만 고르면 Claude가 내 자료로 <b>계획서·결과보고서·중장기 재무관리계획·공문·회의록</b>을 시안으로 다듬고, 마음에 들면 <b>한글(HWPX)</b> 파일로 만들어 드립니다. 전자결재(BizBox Alpha·Amaranth10 등)에는 만든 파일을 붙여 올리면 됩니다.</p>
     <p class="easy">전혀 어렵지 않아요. <b>설문조사에 답한다고 생각하고</b> 차례대로 따라와 주세요. 빠진 내용은 Claude가 물어봅니다.</p>
     <nav class="steps" id="steps"></nav>
   </div>
@@ -436,7 +436,7 @@
     <div class="st-head"><h2>어떻게 만들까요</h2></div>
     <div class="fork">
       <button type="button" data-pick="quick" class="on"><span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><small>약</small><big>1분</big></span><b>추천 코스</b><p>문서 종류, 한두 줄 설명, 분량만. 나머지는 시안을 보며 정해요</p></button>
-      <button type="button" data-pick="full"><span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><small>약</small><big>3분</big></span><b>하나하나 고르기</b><p>목적·활동·일정·역할·예산과 양식까지 직접. 질문이 거의 없어요</p></button>
+      <button type="button" data-pick="full"><span class="t"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><small>약</small><big>3분</big></span><b>하나하나 고르기</b><p>목적·활동·일정·예산·재원과 양식까지 직접. 질문이 거의 없어요</p></button>
     </div>
     <div class="st-head" style="padding-top:4px"><h2>참고할 자료가 있는 폴더를 연결해 주세요</h2>
       <p>지난 문서, 받은 공문·붙임 서식, 메모 등을 <b>한 폴더에 모은 뒤</b> 그 폴더를 등록해 주세요. Claude가 이 자료를 먼저 읽고, 시안과 한글 파일도 이 폴더에 저장합니다.</p></div>
@@ -448,10 +448,10 @@
           <button type="button" class="btn-pick" id="pick">폴더 고르기</button>
           <input type="file" id="dirInput" webkitdirectory multiple hidden>
         </div>
-        <div class="dwarn" id="dropWarn" hidden><b>자료 폴더를 먼저 연결해 주세요.</b> Claude가 이 폴더의 자료를 참고하고, 만든 파일도 여기에 저장합니다. 자료가 없으면 빈 폴더(예: 1130_교복데이)를 하나 만들어 연결하면 됩니다.</div>
+        <div class="dwarn" id="dropWarn" hidden><b>자료 폴더를 먼저 연결해 주세요.</b> Claude가 이 폴더의 자료를 참고하고, 만든 파일도 여기에 저장합니다. 자료가 없으면 빈 폴더(예: 1130_사업계획)를 하나 만들어 연결하면 됩니다.</div>
         <div class="dname" id="dirNameBox" hidden><p>이 브라우저는 빈 폴더의 이름을 읽지 못합니다. 고른 폴더의 이름을 적어 주세요.</p>
-          <div><input type="text" id="dirNameIn" placeholder="예: 1130_교복데이"><button type="button" id="dirNameOk">연결</button></div></div>
-        <div class="hint">이 화면은 폴더와 파일의 이름만 읽습니다. 나중에 Claude가 파일을 읽으면 그 내용은 AI 서비스로 전송되니, <b>학생 개인정보가 담긴 자료는 빼 주세요.</b><span id="nameLink" hidden> · 빈 폴더라 연결이 안 되면 <button type="button" class="switch" style="margin:0" id="nameOpen">폴더 이름 직접 적기</button></span></div>
+          <div><input type="text" id="dirNameIn" placeholder="예: 1130_사업계획"><button type="button" id="dirNameOk">연결</button></div></div>
+        <div class="hint">이 화면은 폴더와 파일의 이름만 읽습니다. 나중에 Claude가 파일을 읽으면 그 내용은 AI 서비스로 전송되니, <b>개인정보(주민등록번호·연락처·인사 자료 등)나 비공개 자료는 빼 주세요.</b><span id="nameLink" hidden> · 빈 폴더라 연결이 안 되면 <button type="button" class="switch" style="margin:0" id="nameOpen">폴더 이름 직접 적기</button></span></div>
       </div></div>
     </div>
   </div>
@@ -463,7 +463,7 @@
     <div class="rows" id="quickRows">
       <div class="row stack"><div class="lab"><b>만들 문서</b></div><div class="seg2 kinds"></div></div>
       <div class="row stack"><div class="lab"><b>무엇을 만들까요</b><p>생각나는 대로 한두 줄이면 됩니다. 날짜·장소·예산을 알면 같이 적어 주세요</p></div>
-        <div><textarea name="brief" placeholder="예: 2027학년도 학생회 학급 회의 활성화 계획. 매달 학급 회의를 하고 결과를 대의원회에서 모아 학교에 건의. 작년 계획 참고."></textarea></div></div>
+        <div><textarea name="brief" placeholder="예: 2027년 외국인 주민 한국어 교실 운영 계획. 3~11월 주 2회, 예산 1,200만 원(출연금). 작년 계획 참고."></textarea></div></div>
       <div class="row stack"><div class="lab"><b>분량</b></div><div class="choices"><label><input type="radio" name="qpages" value="" checked>내용에 맞게</label><label><input type="radio" name="qpages" value="1">1쪽</label><label><input type="radio" name="qpages" value="2">2쪽</label><label><input type="radio" name="qpages" value="3">3쪽</label><label><input type="radio" name="qpages" value="4~5">4~5쪽</label><label><input type="radio" name="qpages" value="6~8">6~8쪽</label><label><input type="radio" name="qpages" value="9~10">9~10쪽</label></div></div>
       <div class="row stack"><div class="lab"><b>내용의 양</b><p>풍부하게: 결재 서류에 맞게 배경·운영 방법·유의 사항 등을 보강해 노란색으로 보여 줍니다(날짜·금액·이름은 지어내지 않음)</p></div><div class="choices"><label><input type="radio" name="qrich" value="full" checked>풍부하게 <small>(추천)</small></label><label><input type="radio" name="qrich" value="mid">보통</label><label><input type="radio" name="qrich" value="core">내가 준 것만</label></div></div>
     </div>
@@ -474,10 +474,10 @@
     <div class="st-head"><small>1단계 <em class="req">필수</em></small><h2>어떤 문서인가요</h2></div>
     <div class="rows">
       <div class="row stack"><div class="lab"><b>만들 문서</b></div><div class="seg2 kinds"></div></div>
-      <div class="row"><div class="lab"><b>제목</b><p>행사·회의 이름</p></div>
-        <div><input type="text" name="title" placeholder="예: 2026학년도 교복데이 운영 계획(안)"></div></div>
-      <div class="row"><div class="lab"><b>학교·부서</b><p>이 브라우저가 기억합니다</p></div>
-        <div><input type="text" name="org" placeholder="예: ○○중학교 학생안전부"></div></div>
+      <div class="row"><div class="lab"><b>제목</b><p>사업·행사·회의 이름</p></div>
+        <div><input type="text" name="title" placeholder="예: 2027년 ○○ 사업 추진 계획(안)"></div></div>
+      <div class="row"><div class="lab"><b>기관·부서</b><p>이 브라우저가 기억합니다</p></div>
+        <div><input type="text" name="org" placeholder="예: ○○재단 ○○팀"></div></div>
     </div>
   </div>
 
@@ -490,8 +490,8 @@
         <div><div class="pair"><input type="date" name="d1" aria-label="날짜"><input type="date" name="d2" aria-label="끝 날짜"></div><div class="hint" id="dateHint"></div></div></div>
       <div class="row"><div class="lab"><b>시간</b></div>
         <div class="pair"><input type="time" name="t1" aria-label="시작 시간"><input type="time" name="t2" aria-label="끝 시간"></div></div>
-      <div class="row"><div class="lab"><b>장소</b></div><div><input type="text" name="place" placeholder="예: 본관 앞 교문"></div></div>
-      <div class="row"><div class="lab"><b id="whoLab">대상</b></div><div><input type="text" name="who" placeholder="예: 전교생 / 1~3학년 학부모 / 위원 7명"></div></div>
+      <div class="row"><div class="lab"><b>장소</b></div><div><input type="text" name="place" placeholder="예: ○○센터 대강당"></div></div>
+      <div class="row"><div class="lab"><b id="whoLab">대상</b></div><div><input type="text" name="who" placeholder="예: 시민 100명 / 관내 외국인 주민 / 위원 7명"></div></div>
     </div>
   </div>
 
@@ -499,40 +499,53 @@
   <div class="step" data-short="내용">
     <div class="st-head"><small>3단계 <em class="opt">선택 · 아는 것만 적으세요. 비운 것은 시안 화면의 「확인할 것」에서 묻습니다</em></small><h2>무슨 내용인가요</h2>
       <p>여러 줄 칸은 <b>한 줄에 하나씩</b> 적으면 그대로 항목·표가 됩니다.</p></div>
-    <div class="rows kgrp" data-kind="계획안">
-      <div class="row stack"><div class="lab"><b>목적·배경</b><p>왜 하는지 한두 줄</p></div>
-        <div><textarea name="p_goal" rows="2" placeholder="예: 학급 회의를 정례화해 학생 의견이 학교 운영에 반영되는 구조를 만든다"></textarea></div></div>
-      <div class="row stack"><div class="lab"><b>주요 활동</b><p>한 줄에 활동 하나</p></div>
-        <div><textarea name="p_acts" rows="4" placeholder="매월 학급 회의(창체 시간)&#10;대의원회에서 학급 건의 취합&#10;학교장 간담회에서 건의 전달"></textarea></div></div>
+    <div class="rows kgrp" data-kind="계획서">
+      <div class="row stack"><div class="lab"><b>추진 배경·목적</b><p>왜 하는지 한두 줄</p></div>
+        <div><textarea name="p_goal" rows="2" placeholder="예: 관내 외국인 주민의 생활 언어 역량을 높여 지역 정착을 돕는다"></textarea></div></div>
+      <div class="row stack"><div class="lab"><b>주요 내용</b><p>한 줄에 하나</p></div>
+        <div><textarea name="p_acts" rows="4" placeholder="수준별 한국어 교실(초급·중급) 운영&#10;생활 정보 특강(의료·노동·주거)&#10;수료식 및 우수 수강생 시상"></textarea></div></div>
       <div class="row stack"><div class="lab"><b>추진 일정</b><p>한 줄에 「시기 - 할 일」</p></div>
-        <div><textarea name="p_sched" rows="3" placeholder="3월 - 학급 임원 연수&#10;4~11월 - 매월 학급 회의·대의원회&#10;12월 - 결과 보고"></textarea></div></div>
-      <div class="row stack"><div class="lab"><b>역할 분담</b><p>한 줄에 「담당 - 역할」</p></div>
-        <div><textarea name="p_roles" rows="3" placeholder="학생자치부 - 운영 총괄&#10;담임교사 - 학급 회의 지도&#10;학생회 - 건의 취합"></textarea></div></div>
-      <div class="row stack" id="budgetRow"><div class="lab"><b>예산</b><p>한 줄에 「품목 단가×수량」, 없으면 「없음」</p></div>
-        <div><textarea name="budget" rows="2" placeholder="회의 다과 20,000원×10회&#10;결과 자료집 인쇄 5,000원×30부"></textarea></div></div>
+        <div><textarea name="p_sched" rows="3" placeholder="2월 - 계획 수립 및 강사 계약&#10;3~11월 - 교실 운영&#10;12월 - 결과 보고 및 정산"></textarea></div></div>
+      <div class="row stack"><div class="lab"><b>추진 체계</b><p>한 줄에 「담당 - 역할」</p></div>
+        <div><textarea name="p_roles" rows="3" placeholder="○○팀 - 사업 총괄&#10;위탁 강사 - 수업 운영&#10;○○시 ○○과 - 홍보 협조"></textarea></div></div>
+      <div class="row stack" id="budgetRow"><div class="lab"><b>예산</b><p>한 줄에 「항목 단가×수량」, 없으면 「없음」</p></div>
+        <div><textarea name="budget" rows="2" placeholder="강사료 50,000원×2시간×70회&#10;교재 인쇄 10,000원×100부"></textarea></div></div>
+      <div class="row"><div class="lab"><b>재원·예산 과목</b></div><div><input type="text" name="p_fund" placeholder="예: 출연금 / 보조금(도비 50%) · ○○사업비 > 행사운영비"></div></div>
+      <div class="row"><div class="lab"><b>성과지표</b><p>목표치가 있으면</p></div><div><input type="text" name="p_kpi" placeholder="예: 수료생 80명, 만족도 4.5점 이상 / 비우면 Claude가 지표만 제안"></div></div>
       <div class="row"><div class="lab"><b>기대 효과</b></div><div><input type="text" name="p_effect" placeholder="비우면 Claude가 제안합니다"></div></div>
-      <div class="row"><div class="lab"><b>관련 근거</b><p>관련 공문·지침</p></div><div><input type="text" name="p_basis" placeholder="예: ○○교육청-1234(2027. 2. 10.) 학생자치 활성화 계획"></div></div>
+      <div class="row"><div class="lab"><b>추진 근거</b><p>정관·조례·지자체 공문</p></div><div><input type="text" name="p_basis" placeholder="예: ○○시 ○○과-1234(2027. 1. 10.) 위탁 협약"></div></div>
     </div>
-    <div class="rows kgrp" data-kind="가정통신문" hidden>
-      <div class="row stack"><div class="lab"><b>안내할 내용</b><p>무엇을 알리는지</p></div>
-        <div><textarea name="h_body" rows="3" placeholder="예: 겨울방학 생활 안내(방학 2027. 12. 24.(금), 개학 2028. 2. 3.(목))"></textarea></div></div>
-      <div class="row"><div class="lab"><b>학부모님이 할 일</b><p>기한까지</p></div><div><input type="text" name="h_todo" placeholder="예: 12. 15.(수)까지 참가 신청서 제출 / 없음"></div></div>
-      <div class="row stack"><div class="lab"><b>회신</b></div><div class="choices"><label><input type="radio" name="h_reply" value="" checked>필요 없음</label><label><input type="radio" name="h_reply" value="회신서(절취선 아래 동의·신청란)">회신서</label><label><input type="radio" name="h_reply" value="온라인 설문(링크·QR 자리)">온라인 설문</label></div></div>
-      <div class="row"><div class="lab"><b>준비물·유의 사항</b></div><div><input type="text" name="h_note" placeholder="비우면 Claude가 제안합니다"></div></div>
-      <div class="row"><div class="lab"><b>문의</b></div><div><input type="text" name="h_ask" placeholder="예: 학생안전부(☎ 02-000-0000)"></div></div>
-      <div class="row"><div class="lab"><b>발행일</b></div><div><input type="date" name="h_date" aria-label="발행일"></div></div>
+    <div class="rows kgrp" data-kind="결과보고서" hidden>
+      <div class="row"><div class="lab"><b>바탕 계획서</b><p>폴더에 있는 계획서 파일·결재 번호</p></div><div><input type="text" name="r_plan" placeholder="예: 2027년 ○○ 추진 계획(안).hwpx / ○○팀-123(2027. 2. 5.)"></div></div>
+      <div class="row stack"><div class="lab"><b>추진 실적</b><p>한 줄에 「항목 - 계획 / 실적」. 숫자는 받은 것만 씁니다</p></div>
+        <div><textarea name="r_perf" rows="3" placeholder="수료생 - 계획 80명 / 실적 86명&#10;운영 횟수 - 계획 70회 / 실적 68회"></textarea></div></div>
+      <div class="row stack"><div class="lab"><b>예산 집행</b><p>예산액·집행액(과목별이면 한 줄에 하나)</p></div>
+        <div><textarea name="r_budget" rows="2" placeholder="강사료 - 예산 7,000,000 / 집행 6,800,000&#10;교재 - 예산 1,000,000 / 집행 950,000"></textarea></div></div>
+      <div class="row"><div class="lab"><b>만족도·의견</b></div><div><input type="text" name="r_sat" placeholder="예: 만족도 4.6점(5점 만점, 응답 72명) / 폴더의 설문 결과 파일 참고"></div></div>
+      <div class="row stack"><div class="lab"><b>문제점·개선 방안</b></div>
+        <div><textarea name="r_issue" rows="2" placeholder="비우면 Claude가 실적을 보고 제안합니다"></textarea></div></div>
+      <div class="row"><div class="lab"><b>잔액 처리·향후 계획</b></div><div><input type="text" name="r_next" placeholder="예: 잔액 반납, 차년도 중급반 확대 검토"></div></div>
+    </div>
+    <div class="rows kgrp" data-kind="중장기재무계획" hidden>
+      <div class="row"><div class="lab"><b>계획 기간</b></div><div><input type="text" name="f_period" placeholder="예: 2027년~2031년"></div></div>
+      <div class="row stack"><div class="lab"><b>사업 목록</b><p>Ⅴ장 사업별 추진 계획에 들어갈 사업, 한 줄에 하나</p></div>
+        <div><textarea name="f_biz" rows="4" placeholder="재단 운영&#10;○○ 사업&#10;○○ 사업"></textarea></div></div>
+      <div class="row stack"><div class="lab"><b>재정 자료</b><p>지난 3년 결산·올해 예산, 5개년 전망 숫자</p></div><div class="choices"><label><input type="radio" name="f_data" value="폴더에 있는 결산·예산 자료에서 가져와 줘" checked>폴더 자료에 있음</label><label><input type="radio" name="f_data" value="기획하면서 내가 숫자를 줄게">기획하며 직접 줄게요</label><label><input type="radio" name="f_data" value="숫자 칸은 비워 둬(표 모양만)">비워 둬</label></div></div>
+      <div class="row"><div class="lab"><b>전망 가정</b><p>증가율 등</p></div><div><input type="text" name="f_assume" placeholder="예: 출연금 연 3%, 자체수입 연 8%, 경비 3% / 비우면 기획하며 정해요"></div></div>
+      <div class="row stack"><div class="lab"><b>경제·재정 동향(Ⅲ장)</b></div><div class="choices"><label><input type="radio" name="f_econ" value="폴더의 자료(국가재정운용계획·중기지방재정계획 등)에서 옮겨 줘" checked>폴더 자료에서</label><label><input type="radio" name="f_econ" value="웹에서 최신 자료를 찾아 출처를 달아 줘">웹에서 찾아 출처 달기</label><label><input type="radio" name="f_econ" value="자리만 비워 둬">비워 둬</label></div></div>
+      <div class="row"><div class="lab"><b>경영평가 지적사항</b></div><div><input type="text" name="f_eval" placeholder="예: 재무 시나리오 구체화 / 없으면 비우세요"></div></div>
     </div>
     <div class="rows kgrp" data-kind="공문" hidden>
-      <div class="row stack"><div class="lab"><b>문서 성격</b></div><div class="choices"><label><input type="radio" name="g_type" value="내부결재" checked>내부결재</label><label><input type="radio" name="g_type" value="교육청·기관에 제출(보고)">교육청에 제출</label><label><input type="radio" name="g_type" value="학교·기관에 발송(안내·협조)">기관에 발송</label></div></div>
-      <div class="row"><div class="lab"><b>관련 근거</b><p>받은 공문 번호·날짜</p></div><div><input type="text" name="g_basis" placeholder="예: ○○교육지원청-5678(2027. 3. 2.)"></div></div>
+      <div class="row stack"><div class="lab"><b>문서 성격</b></div><div class="choices"><label><input type="radio" name="g_type" value="내부결재" checked>내부결재</label><label><input type="radio" name="g_type" value="주무 부서(지자체)에 제출(보고)">지자체에 제출</label><label><input type="radio" name="g_type" value="기관·단체에 발송(안내·협조)">기관에 발송</label></div></div>
+      <div class="row"><div class="lab"><b>관련 근거</b><p>받은 공문 번호·날짜</p></div><div><input type="text" name="g_basis" placeholder="예: ○○시 ○○과-5678(2027. 3. 2.)"></div></div>
       <div class="row stack"><div class="lab"><b>요지</b><p>무엇을 알리거나 요청하는지</p></div>
-        <div><textarea name="g_body" rows="3" placeholder="예: 제5회 대의원회 개최 계획을 보고하고 협조를 요청함"></textarea></div></div>
+        <div><textarea name="g_body" rows="3" placeholder="예: 2027년 ○○ 사업 추진 결과를 보고함"></textarea></div></div>
       <div class="row"><div class="lab"><b>기한</b></div><div><input type="text" name="g_due" placeholder="예: 2027. 3. 20.(금)까지 제출"></div></div>
       <div class="row"><div class="lab"><b>붙임</b></div><div><input type="text" name="g_att" placeholder="예: 개최 계획 1부, 참석자 명단 1부"></div></div>
     </div>
     <div class="rows kgrp" data-kind="회의록" hidden>
-      <div class="row"><div class="lab"><b>회의 이름·회차</b></div><div><input type="text" name="m_name" placeholder="예: 제2회 대의원회의"></div></div>
-      <div class="row stack"><div class="lab"><b>안건</b><p>한 줄에 하나</p></div><div><textarea name="m_items" rows="3" placeholder="1학기 학급 회의 결과 공유&#10;체육대회 운영 방안"></textarea></div></div>
+      <div class="row"><div class="lab"><b>회의 이름·회차</b></div><div><input type="text" name="m_name" placeholder="예: 2027년 제1차 ○○위원회"></div></div>
+      <div class="row stack"><div class="lab"><b>안건</b><p>한 줄에 하나</p></div><div><textarea name="m_items" rows="3" placeholder="2027년 사업계획(안) 심의&#10;○○ 규정 개정(안)"></textarea></div></div>
       <div class="row stack"><div class="lab"><b>회의 메모</b><p>받아 적은 메모를 그대로 붙여 넣으세요</p></div><div><textarea name="memo" rows="5"></textarea></div></div>
       <div class="row"><div class="lab"><b>결정 사항</b></div><div><input type="text" name="m_dec" placeholder="비우면 메모에서 정리합니다"></div></div>
     </div>
@@ -544,7 +557,7 @@
     <div class="rows">
       <div class="row stack"><div class="lab"><b>쪽수</b><p>정하면 그 쪽수에 맞춥니다(고정 사항)</p></div><div class="choices"><label><input type="radio" name="pages" value="" checked>내용에 맞게</label><label><input type="radio" name="pages" value="1">1쪽</label><label><input type="radio" name="pages" value="2">2쪽</label><label><input type="radio" name="pages" value="3">3쪽</label><label><input type="radio" name="pages" value="4~5">4~5쪽</label><label><input type="radio" name="pages" value="6~8">6~8쪽</label><label><input type="radio" name="pages" value="9~10">9~10쪽</label></div></div>
       <div class="row stack"><div class="lab"><b>내용의 양</b><p>풍부하게: 결재 서류에 맞게 보강하고 노란색으로 보여 줍니다(날짜·금액·이름은 지어내지 않음)</p></div><div class="choices"><label><input type="radio" name="rich" value="full" checked>풍부하게 <small>(추천)</small></label><label><input type="radio" name="rich" value="mid">보통</label><label><input type="radio" name="rich" value="core">내가 준 것만</label></div></div>
-      <div class="row stack"><div class="lab"><b>양식</b><p>이 모양으로 만듭니다. 학교 양식을 살리려면 지난 문서나 받은 양식을 고르세요</p></div>
+      <div class="row stack"><div class="lab"><b>양식</b><p>이 모양으로 만듭니다. 기관 양식을 살리려면 지난 문서나 받은 양식을 고르세요</p></div>
         <div class="choices" id="baseChoices"></div></div>
     </div>
   </div>
@@ -584,7 +597,7 @@
     <div class="flowlist">
       <div><span>질문</span><p>폴더 자료를 읽고, 꼭 필요한 내용이 다 채워질 때까지 물어봐요.<small>모르는 건 「○○로 둬」, 맡기고 싶으면 「알아서 해」라고 답하세요.</small></p></div>
       <div><span>시안</span><p>브라우저에 번호가 붙은 시안이 열려요.<small>고칠 부분을 눌러 그 자리에 적고 「피드백 보내기」를 누르면 Claude에게 바로 전달되고, 고친 시안 v2, v3…이 열립니다.</small></p></div>
-      <div><span>확정</span><p>시안에서 「이대로 확정」을 누르면 그때 학교 양식 한글(HWPX) 파일로 만들어요.<small>한글에서 쪽수와 표 모양까지 확인합니다.</small></p></div>
+      <div><span>확정</span><p>시안에서 「이대로 확정」을 누르면 그때 기관 양식 한글(HWPX) 파일로 만들어요. 전자결재에는 이 파일을 붙여 올리세요.<small>한글에서 쪽수와 표 모양까지 확인합니다.</small></p></div>
     </div>
     <p class="caution">시안은 내용 확인용 빠른 미리보기예요. 실제 한글 파일과 <b>글꼴·줄바꿈·쪽수가 다를 수 있어요.</b> 최종 모양은 확정 뒤 한글 파일에서 확인해 주세요.</p>
 
@@ -593,7 +606,7 @@
   </div>
 </section>
 
-<p class="naming" style="text-align:center;margin-top:16px">이 페이지는 폴더와 파일 이름만 읽고 아무것도 보내지 않습니다. 단, <b>Claude가 읽는 파일 내용은 AI 서비스로 전송</b>되니 학생 개인정보가 담긴 자료는 넣지 마세요. · Windows 전용 · <a href="https://github.com/JerryKorea/report">JerryKorea/report</a> (원작: <a href="https://github.com/seungyeon980808-pixel/school-gongmun-plugin">school-gongmun</a>)</p>
+<p class="naming" style="text-align:center;margin-top:16px">이 페이지는 폴더와 파일 이름만 읽고 아무것도 보내지 않습니다. 단, <b>Claude가 읽는 파일 내용은 AI 서비스로 전송</b>되니 개인정보나 비공개 자료는 넣지 마세요. · Windows 전용 · <a href="https://github.com/JerryKorea/report">JerryKorea/report</a> (원작: <a href="https://github.com/seungyeon980808-pixel/school-gongmun-plugin">school-gongmun</a>)</p>
 </div>
 </div>
 
@@ -608,8 +621,9 @@ const DAYS = '일월화수목금토';
 const fmtDate = v => { if (!v) return ''; const [y, m, d] = v.split('-').map(Number); return `${y}. ${m}. ${d}.(${DAYS[new Date(y, m - 1, d).getDay()]})`; };
 
 // 문서 종류(추천 코스와 1단계가 같은 값을 공유)
-const KINDS = [['계획안', '행사·운영 계획, 수정안'], ['공문', '기안문 본문: 개최·제출·보고'], ['가정통신문', '안내, 설문·동의서'], ['회의록', '협의록, 메모 정리']];
-let kind = '계획안';
+const KINDS = [['계획서', '사업·행사·용역 계획, 변경안'], ['결과보고서', '추진 실적, 예산 집행'], ['중장기재무계획', '5개년 재정운용·사업별 재정계획'], ['공문', '기안문 본문: 개최·제출·보고'], ['회의록', '위원회·회의, 메모 정리']];
+const KNAME = { 계획서: '계획서를', 결과보고서: '결과보고서를', 중장기재무계획: '중장기 재무관리계획을', 공문: '공문(기안문 본문)을', 회의록: '회의록을' };
+let kind = '계획서';
 document.querySelectorAll('.kinds').forEach(box => {
   box.innerHTML = KINDS.map(([k, d]) => `<label><input type="radio" name="kind-${box.closest('.step').dataset.short}" value="${k}"${k === kind ? ' checked' : ''}><b>${k}</b><small>${d}</small></label>`).join('');
 });
@@ -752,9 +766,10 @@ function baseTxt() {
 function facts() {
   if (mode === 'quick') return [['만들 문서', kind], ['설명', val('brief')], ['쪽수', val('qpages') ? val('qpages') + '쪽' : '내용에 맞게'], ['내용의 양', RICH_TXT[val('qrich') || 'full']]];
   const who = kind === '회의록' ? '참석자' : '대상';
-  const f = [['만들 문서', kind], ['제목', val('title')], ['학교·부서', val('org')], ['일시', when()], ['장소', val('place')], [who, val('who')]];
-  if (kind === '계획안') f.push(['목적·배경', val('p_goal')], ['주요 활동', val('p_acts')], ['추진 일정', val('p_sched')], ['역할 분담', val('p_roles')], ['예산', val('budget')], ['기대 효과', val('p_effect')], ['관련 근거', val('p_basis')]);
-  if (kind === '가정통신문') f.push(['안내할 내용', val('h_body')], ['학부모님이 할 일', val('h_todo')], ['회신', val('h_reply') || '필요 없음'], ['준비물·유의 사항', val('h_note')], ['문의', val('h_ask')], ['발행일', fmtDate(val('h_date'))]);
+  const f = [['만들 문서', kind], ['제목', val('title')], ['기관·부서', val('org')], ['일시', when()], ['장소', val('place')], [who, val('who')]];
+  if (kind === '계획서') f.push(['추진 배경·목적', val('p_goal')], ['주요 내용', val('p_acts')], ['추진 일정', val('p_sched')], ['추진 체계', val('p_roles')], ['예산', val('budget')], ['재원·예산 과목', val('p_fund')], ['성과지표', val('p_kpi')], ['기대 효과', val('p_effect')], ['추진 근거', val('p_basis')]);
+  if (kind === '결과보고서') f.push(['바탕 계획서', val('r_plan')], ['추진 실적', val('r_perf')], ['예산 집행', val('r_budget')], ['만족도·의견', val('r_sat')], ['문제점·개선 방안', val('r_issue')], ['잔액 처리·향후 계획', val('r_next')]);
+  if (kind === '중장기재무계획') f.push(['계획 기간', val('f_period')], ['사업 목록', val('f_biz')], ['재정 자료', val('f_data')], ['전망 가정', val('f_assume')], ['경제·재정 동향', val('f_econ')], ['경영평가 지적사항', val('f_eval')]);
   if (kind === '공문') f.push(['문서 성격', val('g_type')], ['관련 근거', val('g_basis')], ['요지', val('g_body')], ['기한', val('g_due')], ['붙임', val('g_att')]);
   if (kind === '회의록') f.push(['회의 이름·회차', val('m_name')], ['안건', val('m_items')], ['회의 메모', val('memo')], ['결정 사항', val('m_dec')]);
   f.push(['쪽수', val('pages') ? val('pages') + '쪽' : '내용에 맞게'], ['내용의 양', RICH_TXT[val('rich') || 'full']], ['양식', baseTxt()]);
@@ -770,7 +785,8 @@ const ZIP_URL = RELEASED ? `https://github.com/JerryKorea/report/archive/refs/ta
 const ZIP_DIR = RELEASED ? `report-${PLUGIN_VERSION}` : 'report-main';
 function buildPrompt() {
   const L = [];
-  L.push(`school-gongmun 스킬로 ${kind === '회의록' ? '회의록(협의록)' : kind}을 만들어 줘. 먼저 시안으로 다듬고, 내가 「확정」이라고 하면 그때 한글(HWPX) 파일로 만들어 줘.`);
+  L.push(`school-gongmun 스킬로 ${KNAME[kind]} 만들어 줘. 먼저 시안으로 다듬고, 내가 「확정」이라고 하면 그때 한글(HWPX) 파일로 만들어 줘. 결재는 내가 전자결재에 직접 붙여 올릴 거야.`);
+  L.push('기관 정보는 작업 폴더나 그 위 폴더의 우리기관.md를 먼저 읽어 줘. 없으면 처음 한 번만 만들어 둘지 물어봐 줘.');
   L.push('');
   L.push('[준비 · school-gongmun 스킬이 아직 없을 때만]');
   L.push('- 먼저 이 프롬프트 전체를 이 폴더에 `요청.md`로 저장해 줘.');
@@ -797,6 +813,8 @@ function buildPrompt() {
   L.push('3. 내용: 위 「내용의 양」대로 써 줘. 보강한 문단은 노란 「제안」으로 표시해 줘. 내가 적은 쪽수와 날짜·장소는 고정 사항으로 적어 두고 지켜 줘.');
   L.push('4. 시안: 실제 한글 모습 그대로의 검토 화면을 띄우고, 내가 보낸 의견·직접 수정·확인할 것 답을 반영해 다음 판을 띄워 줘. 바꾼 곳은 짧게 알려 줘.');
   L.push('5. 확정: 「확정」을 누르면 쪽 다듬기와 자동 검사(양식 흔적·편람 표기·요일·금액·파일 속성)를 하고, 파일 이름 끝에 _1.0을 붙여 이 폴더에 한글 파일 하나로 저장해 줘.');
+  if (kind === '결과보고서') L.push('※ 결과보고서: 폴더에서 같은 사업의 계획서를 먼저 찾아 장 구성과 짝을 맞춰 줘. 실적·집행액 숫자는 내가 준 것만 쓰고, 달성률·집행률·잔액은 직접 계산해 줘.');
+  if (kind === '중장기재무계획') L.push("※ 중장기 재무관리계획: 양식을 따로 고르지 않았으면 기본 양식(기본:중장기재무계획)을 써 줘. 시안을 만들기 전에 references/중장기재무계획.md의 장 순서대로 나와 함께 기획하고, 정한 내용은 시안/기획.md에 적어 둔 뒤 사업 수에 맞춰 양식 뼈대를 맞추고 채워 줘. 숫자는 지어내지 마.");
   return L.join('\n');
 }
 function finish() {
