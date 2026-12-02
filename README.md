@@ -121,7 +121,7 @@ plugins/school-gongmun/
 └─ skills/school-gongmun/
    ├─ SKILL.md            작업 순서: 폴더 → 질문 → 시안 → 확정 → 한글 파일
    ├─ references/         편람 표기 규칙, 문서별 작성법, 질문 목록
-   ├─ templates/          계획안·공문·가정통신문 기본 양식(익명화)
+   ├─ templates/          계획안·공문·가정통신문·중장기재무계획 기본 양식(익명화)
    └─ scripts/            paper.py(작업본 시안·검토 화면·자동 줄 다듬기), blocks.py(양식 블록으로 뼈대 짜기),
                           forms.py(내 양식 보관함), hwpx_edit.py(한글 파일 다듬기), hwp_check.py(쪽수·쪽 그림)
 ```
